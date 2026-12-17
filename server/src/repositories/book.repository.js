@@ -15,6 +15,10 @@ export function findBookById(id) {
   return Book.findById(id).select(PUBLIC_FIELDS).lean();
 }
 
+export async function bookExists(id) {
+  return (await Book.exists({ _id: id })) !== null;
+}
+
 /**
  * Inserts a book unless one with the same ID, or the same title and author, is
  * already stored. Existing books are never modified. Returns whether it inserted.

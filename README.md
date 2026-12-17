@@ -2,7 +2,7 @@
 
 A full-stack web application for book clubs to keep their notes in one place.
 
-**Status: Phase 3, Books API.** The database, seed data, error handling, health checks and read-only book endpoints are in place. There are no note or playback APIs and no frontend features yet.
+**Status: Phase 4, Notes API.** Books can be read, and notes can be created, listed, edited and deleted through the API. There is no playback API and there are no frontend features yet.
 
 ## Tech stack
 
@@ -129,12 +129,18 @@ Each application also runs on its own. In `client`, use `npm run dev`, `npm run 
 
 ## API
 
-| Endpoint                | Purpose                     | Responses                                                  |
-| ----------------------- | --------------------------- | ---------------------------------------------------------- |
-| `GET /api/health`       | Liveness                    | 200 while the process is serving requests                  |
-| `GET /api/health/ready` | Readiness                   | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
-| `GET /api/books`        | List books, sorted by title | 200, 400, 500, 503                                         |
-| `GET /api/books/:id`    | Get one book                | 200, 400, 404, 500, 503                                    |
+| Endpoint                    | Purpose                     | Responses                                                  |
+| --------------------------- | --------------------------- | ---------------------------------------------------------- |
+| `GET /api/health`           | Liveness                    | 200 while the process is serving requests                  |
+| `GET /api/health/ready`     | Readiness                   | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
+| `GET /api/books`            | List books, sorted by title | 200, 400, 500, 503                                         |
+| `GET /api/books/:id`        | Get one book                | 200, 400, 404, 500, 503                                    |
+| `GET /api/books/:id/notes`  | List the notes of a book    | 200, 400, 404, 500, 503                                    |
+| `POST /api/books/:id/notes` | Add a note to a book        | 201, 400, 404, 413, 500, 503                               |
+| `PUT /api/notes/:noteId`    | Change the text of a note   | 200, 400, 404, 413, 500, 503                               |
+| `DELETE /api/notes/:noteId` | Delete a note               | 200, 400, 404, 500, 503                                    |
+
+To try them in Postman, import `postman/book-club-notes.postman_collection.json`. It expects the API on port 4000 and the demo books to be seeded.
 
 ### Books
 
@@ -191,6 +197,81 @@ A malformed ID also returns 400, with `params.id` as the field. A valid ID that 
 }
 ```
 
+### Notes
+
+| Body field  | Create   | Update      | Rules                                                                       |
+| ----------- | -------- | ----------- | --------------------------------------------------------------------------- |
+| `content`   | Required | Required    | Text of 1 to 2,000 characters, measured after trimming the spaces around it |
+| `timestamp` | Required | Not allowed | Position in the video in seconds: a finite number, 0 or more                |
+
+Any other field is rejected with a 400, including `_id`, `bookId`, `createdAt` and `updatedAt`. The book comes from the URL, and the server sets the rest.
+
+Create a note:
+
+```bash
+curl -X POST http://localhost:4000/api/books/665000000000000000000001/notes \
+  -H "Content-Type: application/json" \
+  -d '{"content": "Interesting observation about this chapter.", "timestamp": 125.5}'
+```
+
+```json
+{
+  "data": {
+    "_id": "6943a1f0c2b4d85e7f901234",
+    "bookId": "665000000000000000000001",
+    "content": "Interesting observation about this chapter.",
+    "timestamp": 125.5,
+    "createdAt": "2026-01-01T12:00:00.000Z",
+    "updatedAt": "2026-01-01T12:00:00.000Z"
+  }
+}
+```
+
+List the notes of a book. `data` is an array, sorted by `timestamp` and then by creation date. It is empty if the book has no notes:
+
+```bash
+curl http://localhost:4000/api/books/665000000000000000000001/notes
+```
+
+Change the text of a note. The response is the whole note with a new `updatedAt`:
+
+```bash
+curl -X PUT http://localhost:4000/api/notes/6943a1f0c2b4d85e7f901234 \
+  -H "Content-Type: application/json" \
+  -d '{"content": "Updated observation about this chapter."}'
+```
+
+Delete a note:
+
+```bash
+curl -X DELETE http://localhost:4000/api/notes/6943a1f0c2b4d85e7f901234
+```
+
+```json
+{ "data": { "_id": "6943a1f0c2b4d85e7f901234", "deleted": true } }
+```
+
+Invalid input returns 400 and lists every problem found:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "details": [
+      { "field": "body.content", "message": "Must not be empty" },
+      { "field": "body.timestamp", "message": "Must be 0 or more" }
+    ]
+  }
+}
+```
+
+An unknown book returns 404 `BOOK_NOT_FOUND`, and an unknown note returns 404 `NOTE_NOT_FOUND`:
+
+```json
+{ "error": { "code": "NOTE_NOT_FOUND", "message": "Note not found" } }
+```
+
 ### Errors
 
 Every failed request, apart from the readiness check, returns this structure. `details` is present only when specific fields are at fault:
@@ -211,6 +292,7 @@ Every failed request, apart from the readiness check, returns this structure. `d
 | 400    | `VALIDATION_ERROR`     | A value is missing or invalid    |
 | 404    | `NOT_FOUND`            | The route does not exist         |
 | 404    | `BOOK_NOT_FOUND`       | No book has the given ID         |
+| 404    | `NOTE_NOT_FOUND`       | No note has the given ID         |
 | 409    | `DUPLICATE_RESOURCE`   | A unique value is already in use |
 | 413    | `PAYLOAD_TOO_LARGE`    | The body is over 100 KB          |
 | 4xx    | `BAD_REQUEST`          | Any other client error           |
@@ -236,7 +318,7 @@ MongoDB does not enforce references, so saving a note or playback record checks 
 npm test
 ```
 
-The tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books API, health checks, error handling, request validation and configuration, and they start the real server and seed script.
+The tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books and Notes APIs, health checks, error handling, request validation and configuration, and they start the real server and seed script.
 
 The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 
@@ -267,6 +349,7 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 │   │   ├── scripts/     Seed command
 │   │   └── utils/       Logger and error class
 │   └── tests/
+├── postman/             Postman collection for the API
 ├── ai-logs/             Records of AI assistance
 ├── eslint.config.js     Lint rules for both applications
 └── .prettierrc          Formatting rules for both applications

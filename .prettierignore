@@ -1,0 +1,2 @@
+# node_modules, build output and env files are already skipped via .gitignore.
+ai-logs/

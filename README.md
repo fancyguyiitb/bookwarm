@@ -2,7 +2,7 @@
 
 A full-stack web application for book clubs to keep their notes in one place.
 
-**Status: Phase 2, database and backend foundation.** The database models, seed data, error handling and health checks are in place. There are no book or note APIs and no frontend features yet.
+**Status: Phase 3, Books API.** The database, seed data, error handling, health checks and read-only book endpoints are in place. There are no note or playback APIs and no frontend features yet.
 
 ## Tech stack
 
@@ -129,10 +129,69 @@ Each application also runs on its own. In `client`, use `npm run dev`, `npm run 
 
 ## API
 
-| Endpoint                | Purpose   | Responses                                                  |
-| ----------------------- | --------- | ---------------------------------------------------------- |
-| `GET /api/health`       | Liveness  | 200 while the process is serving requests                  |
-| `GET /api/health/ready` | Readiness | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
+| Endpoint                | Purpose                     | Responses                                                  |
+| ----------------------- | --------------------------- | ---------------------------------------------------------- |
+| `GET /api/health`       | Liveness                    | 200 while the process is serving requests                  |
+| `GET /api/health/ready` | Readiness                   | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
+| `GET /api/books`        | List books, sorted by title | 200, 400, 500, 503                                         |
+| `GET /api/books/:id`    | Get one book                | 200, 400, 404, 500, 503                                    |
+
+### Books
+
+`GET /api/books` takes one optional query parameter:
+
+| Parameter  | Values                                     | If omitted         |
+| ---------- | ------------------------------------------ | ------------------ |
+| `category` | `Fiction` or `Nonfiction` (case-sensitive) | Returns every book |
+
+```bash
+curl http://localhost:4000/api/books
+curl "http://localhost:4000/api/books?category=Fiction"
+curl http://localhost:4000/api/books/665000000000000000000001
+```
+
+Results are in `data`: one object for a single book, or an array for the list. The array is empty if no book matches. A single book looks like this:
+
+```json
+{
+  "data": {
+    "_id": "665000000000000000000001",
+    "title": "The Salt Cartographer",
+    "author": "Maren Okafor",
+    "description": "A mapmaker charts a vanishing coastline and finds that the villages she records are disappearing in the order she draws them.",
+    "category": "Fiction",
+    "coverImage": "https://placehold.co/400x600?text=The%20Salt%20Cartographer",
+    "videoUrl": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+  }
+}
+```
+
+`description`, `category`, `coverImage` and `videoUrl` are optional, and are left out if a book does not have them.
+
+An unsupported category returns 400:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "details": [{ "field": "query.category", "message": "Must be one of: Fiction, Nonfiction" }]
+  }
+}
+```
+
+A malformed ID also returns 400, with `params.id` as the field. A valid ID that matches no book returns 404:
+
+```json
+{
+  "error": {
+    "code": "BOOK_NOT_FOUND",
+    "message": "Book not found"
+  }
+}
+```
+
+### Errors
 
 Every failed request, apart from the readiness check, returns this structure. `details` is present only when specific fields are at fault:
 
@@ -151,6 +210,7 @@ Every failed request, apart from the readiness check, returns this structure. `d
 | 400    | `MALFORMED_JSON`       | The body is not valid JSON       |
 | 400    | `VALIDATION_ERROR`     | A value is missing or invalid    |
 | 404    | `NOT_FOUND`            | The route does not exist         |
+| 404    | `BOOK_NOT_FOUND`       | No book has the given ID         |
 | 409    | `DUPLICATE_RESOURCE`   | A unique value is already in use |
 | 413    | `PAYLOAD_TOO_LARGE`    | The body is over 100 KB          |
 | 4xx    | `BAD_REQUEST`          | Any other client error           |
@@ -176,7 +236,7 @@ MongoDB does not enforce references, so saving a note or playback record checks 
 npm test
 ```
 
-The tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, health checks, error handling, request validation and configuration, and they start the real server and seed script.
+The tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books API, health checks, error handling, request validation and configuration, and they start the real server and seed script.
 
 The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 

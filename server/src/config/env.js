@@ -5,6 +5,8 @@ import dotenv from 'dotenv';
 const SERVER_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ENVIRONMENTS = ['development', 'test', 'production'];
 const DEV_CLIENT_ORIGIN = 'http://localhost:5173';
+const DEFAULT_SAMPLE_VIDEO_URL =
+  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 
 function isOrigin(value) {
   return URL.canParse(value) && new URL(value).origin === value;
@@ -17,7 +19,8 @@ export function parseEnv(source) {
   const isProduction = nodeEnv === 'production';
   const port = Number(source.PORT || 4000);
   const clientOrigin = source.CLIENT_ORIGIN || (isProduction ? undefined : DEV_CLIENT_ORIGIN);
-  const mongoUri = source.MONGODB_URI || undefined;
+  const mongoUri = source.MONGODB_URI;
+  const sampleVideoUrl = source.SAMPLE_VIDEO_URL || DEFAULT_SAMPLE_VIDEO_URL;
 
   const problems = [];
   if (!ENVIRONMENTS.includes(nodeEnv)) {
@@ -31,18 +34,21 @@ export function parseEnv(source) {
   } else if (!isOrigin(clientOrigin)) {
     problems.push('CLIENT_ORIGIN must be a bare origin such as https://example.com');
   }
-  if (!mongoUri && isProduction) {
-    problems.push('MONGODB_URI is required in production');
-  } else if (mongoUri && !/^mongodb(\+srv)?:\/\//.test(mongoUri)) {
+  if (!mongoUri) {
+    problems.push('MONGODB_URI is required');
+  } else if (!/^mongodb(\+srv)?:\/\//.test(mongoUri)) {
     // The value is left out of the message because it may contain credentials.
     problems.push('MONGODB_URI must start with mongodb:// or mongodb+srv://');
+  }
+  if (!/^https?:\/\//.test(sampleVideoUrl) || !URL.canParse(sampleVideoUrl)) {
+    problems.push('SAMPLE_VIDEO_URL must be an http or https URL');
   }
 
   if (problems.length > 0) {
     throw new Error(`Invalid environment configuration:\n  - ${problems.join('\n  - ')}`);
   }
 
-  return Object.freeze({ nodeEnv, port, clientOrigin, mongoUri });
+  return Object.freeze({ nodeEnv, port, clientOrigin, mongoUri, sampleVideoUrl });
 }
 
 /**

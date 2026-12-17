@@ -2,6 +2,8 @@ import { once } from 'node:events';
 import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { loadEnv } from './config/env.js';
+import { ensureIndexes } from './models/index.js';
+import { logger } from './utils/logger.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -11,11 +13,11 @@ function registerShutdown(server) {
   async function shutdown(reason, exitCode) {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.info(`${reason} received, shutting down`);
+    logger.info({ reason }, 'Shutting down');
 
     // Do not let a stuck request or socket block the exit forever.
     setTimeout(() => {
-      console.error('Shutdown timed out, forcing exit');
+      logger.error('Shutdown timed out, forcing exit');
       process.exit(1);
     }, SHUTDOWN_TIMEOUT_MS).unref();
 
@@ -25,10 +27,10 @@ function registerShutdown(server) {
       server.close();
       await closed;
       await disconnectDatabase();
-      console.info('Shutdown complete');
+      logger.info('Shutdown complete');
       process.exit(exitCode);
-    } catch (error) {
-      console.error('Error during shutdown:', error);
+    } catch (err) {
+      logger.error({ err }, 'Error during shutdown');
       process.exit(1);
     }
   }
@@ -37,12 +39,12 @@ function registerShutdown(server) {
   process.on('SIGTERM', () => shutdown('SIGTERM', 0));
 
   // State is unknown after either of these, so exit and let the host restart the process.
-  process.on('uncaughtException', (error) => {
-    console.error(error);
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught exception');
     shutdown('uncaughtException', 1);
   });
-  process.on('unhandledRejection', (reason) => {
-    console.error(reason);
+  process.on('unhandledRejection', (err) => {
+    logger.fatal({ err }, 'Unhandled promise rejection');
     shutdown('unhandledRejection', 1);
   });
 }
@@ -50,23 +52,20 @@ function registerShutdown(server) {
 async function start() {
   const env = loadEnv();
 
-  if (env.mongoUri) {
-    await connectDatabase(env.mongoUri);
-    console.info('MongoDB connected');
-  } else {
-    console.warn('MONGODB_URI is not set: starting WITHOUT a database connection');
-  }
+  // Open the port only once the database is usable and its unique indexes exist.
+  await connectDatabase(env.mongoUri);
+  await ensureIndexes();
 
   const server = createApp(env).listen(env.port);
   // Rejects if the server emits 'error' first, for example when the port is in use.
   await once(server, 'listening');
   registerShutdown(server);
-  console.info(`API listening on http://localhost:${env.port} (${env.nodeEnv})`);
+  logger.info({ port: env.port, environment: env.nodeEnv }, 'API listening');
 }
 
 try {
   await start();
-} catch (error) {
-  console.error('Failed to start the API:', error.message);
+} catch (err) {
+  logger.fatal({ err }, 'Failed to start the API');
   process.exit(1);
 }

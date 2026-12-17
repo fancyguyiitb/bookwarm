@@ -13,6 +13,7 @@
     "dev:server": "npm run dev --prefix server",
     "build": "npm run build --prefix client",
     "start": "npm start --prefix server",
+    "seed": "npm run seed --prefix server",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

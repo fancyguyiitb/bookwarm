@@ -2,24 +2,26 @@
 
 A full-stack web application for book clubs to keep their notes in one place.
 
-**Status: Phase 1, project setup.** The frontend and backend run, are configured and are tested, but there are no application features yet. The only API endpoint is the health check.
+**Status: Phase 2, database and backend foundation.** The database models, seed data, error handling and health checks are in place. There are no book or note APIs and no frontend features yet.
 
 ## Tech stack
 
-| Area         | Technology                                  |
-| ------------ | ------------------------------------------- |
-| Frontend     | React 19, Vite 8, JavaScript                |
-| Styling      | Tailwind CSS 4 (official Vite plugin)       |
-| Backend      | Node.js (ES modules), Express 5             |
-| Database     | MongoDB Atlas, Mongoose 9 (connection only) |
-| Testing      | Vitest, Supertest                           |
-| Code quality | ESLint 10, Prettier 3                       |
+| Area         | Technology                               |
+| ------------ | ---------------------------------------- |
+| Frontend     | React 19, Vite 8, JavaScript             |
+| Styling      | Tailwind CSS 4 (official Vite plugin)    |
+| Backend      | Node.js (ES modules), Express 5          |
+| Database     | MongoDB Atlas, Mongoose 9                |
+| Validation   | Zod (requests), Mongoose (documents)     |
+| Logging      | Pino                                     |
+| Testing      | Vitest, Supertest, mongodb-memory-server |
+| Code quality | ESLint 10, Prettier 3                    |
 
 ## Prerequisites
 
 - Node.js 22.13 or later
 - npm 10 or later
-- A MongoDB Atlas cluster. This is optional for local development, where the API can start without a database.
+- A MongoDB Atlas cluster. The API does not start without a database.
 
 ## Installation
 
@@ -39,12 +41,15 @@ Copy the template, then fill in your values:
 cp server/.env.example server/.env
 ```
 
-| Variable        | Required           | Default                                     | Purpose                         |
-| --------------- | ------------------ | ------------------------------------------- | ------------------------------- |
-| `NODE_ENV`      | No                 | `production`                                | `development` or `production`   |
-| `PORT`          | No                 | `4000`                                      | Port the API listens on         |
-| `CLIENT_ORIGIN` | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows  |
-| `MONGODB_URI`   | Only in production | None                                        | MongoDB Atlas connection string |
+| Variable           | Required           | Default                                     | Purpose                         |
+| ------------------ | ------------------ | ------------------------------------------- | ------------------------------- |
+| `NODE_ENV`         | No                 | `production`                                | `development` or `production`   |
+| `PORT`             | No                 | `4000`                                      | Port the API listens on         |
+| `CLIENT_ORIGIN`    | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows  |
+| `MONGODB_URI`      | Yes                | None                                        | MongoDB Atlas connection string |
+| `SAMPLE_VIDEO_URL` | No                 | An MDN sample clip                          | MP4 given to newly seeded books |
+
+Include a database name in `MONGODB_URI` (`...mongodb.net/<database>`), otherwise MongoDB uses one called `test`.
 
 In Atlas, also create a database user and add your IP address to the network access list.
 
@@ -65,6 +70,16 @@ Configuration is validated at startup. The API exits with a list of problems if 
 `client/.env.example` documents `VITE_API_BASE_URL`, which is reserved for the API client and not read yet. Vite puts every `VITE_*` value in the public bundle, so never store secrets there.
 
 All `.env` files are ignored by Git. Only the `.env.example` templates are committed.
+
+## Seeding the database
+
+```bash
+npm run seed
+```
+
+This adds five fictional books to the database in `MONGODB_URI`. It is safe to run again: it only adds books that are missing, and never changes or deletes existing books, notes, playback progress or AI usage. A seeded book that was deleted is added back.
+
+Changing `SAMPLE_VIDEO_URL` later affects only books added after the change.
 
 ## Running locally
 
@@ -90,9 +105,7 @@ curl http://localhost:4000/api/health
 }
 ```
 
-`status` shows that the API is serving requests. `database` shows the actual connection state, so `"disconnected"` means that MongoDB is not in use.
-
-If `MONGODB_URI` is set but the database cannot be reached, the API exits with an error instead of starting.
+At startup the API connects to MongoDB and creates any missing indexes before it opens the port. If either step fails, it logs the reason and exits with code 1.
 
 ## Scripts
 
@@ -104,6 +117,7 @@ Run these from the repository root:
 | `npm run dev:server`   | Start the API and restart it on changes     |
 | `npm run build`        | Build the frontend into `client/dist`       |
 | `npm start`            | Start the API without restarting on changes |
+| `npm run seed`         | Add the demo books to the database          |
 | `npm run lint`         | Check the code with ESLint                  |
 | `npm run lint:fix`     | Fix the lint problems that can be automated |
 | `npm run format`       | Format all files with Prettier              |
@@ -111,7 +125,50 @@ Run these from the repository root:
 | `npm test`             | Run the backend tests                       |
 | `npm run check`        | Run linting, the formatting check and tests |
 
-Each application also runs on its own. In `client`, use `npm run dev`, `npm run build` or `npm run preview`. In `server`, use `npm run dev`, `npm start`, `npm test` or `npm run test:watch`.
+Each application also runs on its own. In `client`, use `npm run dev`, `npm run build` or `npm run preview`. In `server`, use `npm run dev`, `npm start`, `npm run seed`, `npm test` or `npm run test:watch`.
+
+## API
+
+| Endpoint                | Purpose   | Responses                                                  |
+| ----------------------- | --------- | ---------------------------------------------------------- |
+| `GET /api/health`       | Liveness  | 200 while the process is serving requests                  |
+| `GET /api/health/ready` | Readiness | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
+
+Every failed request, apart from the readiness check, returns this structure. `details` is present only when specific fields are at fault:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "details": [{ "field": "body.content", "message": "Must not be empty" }]
+  }
+}
+```
+
+| Status | Code                   | Cause                            |
+| ------ | ---------------------- | -------------------------------- |
+| 400    | `MALFORMED_JSON`       | The body is not valid JSON       |
+| 400    | `VALIDATION_ERROR`     | A value is missing or invalid    |
+| 404    | `NOT_FOUND`            | The route does not exist         |
+| 409    | `DUPLICATE_RESOURCE`   | A unique value is already in use |
+| 413    | `PAYLOAD_TOO_LARGE`    | The body is over 100 KB          |
+| 4xx    | `BAD_REQUEST`          | Any other client error           |
+| 500    | `INTERNAL_ERROR`       | An unexpected failure            |
+| 503    | `DATABASE_UNAVAILABLE` | MongoDB cannot be reached        |
+
+In development, 5xx responses also include a `stack`. Each response has an `X-Request-Id` header that matches the `requestId` in the logs.
+
+## Database
+
+| Collection         | Fields                                                                                                                                               | Index, besides `_id`                                |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `books`            | `title` and `author` (required, up to 200 characters), `description`, `category` (`Fiction` or `Nonfiction`), `coverImage`, `videoUrl`               | Unique `title` + `author`: prevents duplicate books |
+| `notes`            | `bookId` (required), `content` (required, 1 to 2000 characters after trimming), `timestamp` (required, seconds, 0 or more), `createdAt`, `updatedAt` | `bookId`: finds the notes of a book                 |
+| `playbackProgress` | `bookId` (required), `position` (seconds, 0 or more, default 0), `updatedAt`                                                                         | Unique `bookId`: one record per book                |
+| `aiUsage`          | `date` (required, UTC, `YYYY-MM-DD`), `count` (whole number, 0 or more, default 0)                                                                   | Unique `date`: one counter per day                  |
+
+MongoDB does not enforce references, so saving a note or playback record checks that its book exists. Query updates such as `updateOne()` skip that check, so code that upserts by `bookId` has to make it.
 
 ## Testing
 
@@ -119,12 +176,15 @@ Each application also runs on its own. In `client`, use `npm run dev`, `npm run 
 npm test
 ```
 
-The tests cover the health endpoint, security headers, CORS, error responses and environment validation. They need no database, network access or `.env` file.
+The tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, health checks, error handling, request validation and configuration, and they start the real server and seed script.
+
+The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 
 ## Before deploying to production
 
 - [ ] Restrict the MongoDB Atlas IP access list to the API host. Remove `0.0.0.0/0`, which allows connections from anywhere.
 - [ ] Set `NODE_ENV=production`, `CLIENT_ORIGIN` and `MONGODB_URI` on the host.
+- [ ] Use `/api/health` as the liveness check and `/api/health/ready` as the readiness check.
 
 ## Project structure
 
@@ -138,8 +198,14 @@ The tests cover the health endpoint, security headers, CORS, error responses and
 │   │   ├── config/      Environment and database connection
 │   │   ├── routes/      URL to controller mapping
 │   │   ├── controllers/ HTTP request and response handling
-│   │   ├── middleware/  404 and error handling
-│   │   └── ...          models, repositories, services, utils, validators (empty)
+│   │   ├── services/    Application logic
+│   │   ├── repositories/ Database queries
+│   │   ├── models/      Mongoose schemas and indexes
+│   │   ├── middleware/  Logging, validation, database and error handling
+│   │   ├── validators/  Zod schemas for requests
+│   │   ├── data/        Seed books
+│   │   ├── scripts/     Seed command
+│   │   └── utils/       Logger and error class
 │   └── tests/
 ├── ai-logs/             Records of AI assistance
 ├── eslint.config.js     Lint rules for both applications
@@ -150,8 +216,10 @@ The tests cover the health endpoint, security headers, CORS, error responses and
 
 - **Separate packages:** `client` and `server` have their own dependencies and lockfiles, so each can be installed and deployed alone. Linting and formatting live at the root, so one set of rules covers both.
 - **App and server split:** `app.js` opens no port or database connection, which lets tests use it directly.
-- **Health check reports liveness:** it returns 200 even if the database is down, so that a database outage does not cause a hosting platform to restart a working API.
-- **Error responses:** errors are returned as `{ "error": { "message": "..." } }`. Details of 5xx errors are logged on the server and never sent to the client.
+- **Liveness and readiness are separate:** `/api/health` returns 200 even if the database is down, so an outage does not cause a hosting platform to restart a working API. `/api/health/ready` reports whether it can do useful work.
+- **Indexes are built at startup:** the unique indexes protect against duplicates, so the API does not accept requests without them. Startup only adds indexes. Removing or changing one is a manual step.
+- **Seeding uses fixed IDs:** a seeded book is recognised even after its title or author has been edited.
+- **Private data stays out of the logs:** request bodies, headers and query strings are not logged, and credentials are removed from connection strings.
 
 ## Troubleshooting
 

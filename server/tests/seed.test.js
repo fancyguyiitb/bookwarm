@@ -1,0 +1,68 @@
+import { expect, it } from 'vitest';
+import { AiUsage, Book, Note, PlaybackProgress } from '../src/models/index.js';
+import { seedBooks } from '../src/services/seed.service.js';
+import { useTestDatabase } from './helpers/database.js';
+
+useTestDatabase();
+
+const options = { videoUrl: 'https://example.com/video.mp4' };
+
+it('inserts five complete books from both categories', async () => {
+  expect(await seedBooks(options)).toEqual({ inserted: 5, existing: 0 });
+
+  const books = await Book.find().lean();
+  expect(books).toHaveLength(5);
+  expect(new Set(books.map((book) => book.category))).toEqual(new Set(['Fiction', 'Nonfiction']));
+  for (const book of books) {
+    expect(book).toMatchObject({
+      title: expect.any(String),
+      author: expect.any(String),
+      description: expect.any(String),
+      coverImage: expect.stringMatching(/^https:/),
+      videoUrl: options.videoUrl,
+    });
+  }
+});
+
+it('changes nothing when run again', async () => {
+  await seedBooks(options);
+  const before = await Book.find().sort('_id').lean();
+
+  const result = await seedBooks({ videoUrl: 'https://example.com/other.mp4' });
+
+  expect(result).toEqual({ inserted: 0, existing: 5 });
+  expect(await Book.find().sort('_id').lean()).toEqual(before);
+});
+
+it('creates no duplicates when runs overlap', async () => {
+  const results = await Promise.all([seedBooks(options), seedBooks(options), seedBooks(options)]);
+
+  expect(results.reduce((sum, { inserted }) => sum + inserted, 0)).toBe(5);
+  expect(await Book.countDocuments()).toBe(5);
+});
+
+it('restores a missing book while keeping edits and reader data', async () => {
+  await seedBooks(options);
+  const [edited, removed] = await Book.find();
+  edited.title = 'My own title';
+  await edited.save();
+  await removed.deleteOne();
+  await Note.create({ bookId: edited._id, content: 'Keep me', timestamp: 1 });
+  await PlaybackProgress.create({ bookId: edited._id, position: 42 });
+  await AiUsage.create({ date: '2026-12-17', count: 3 });
+
+  expect(await seedBooks(options)).toEqual({ inserted: 1, existing: 4 });
+
+  expect((await Book.findById(edited._id)).title).toBe('My own title');
+  expect(await Note.countDocuments({ content: 'Keep me' })).toBe(1);
+  expect(await PlaybackProgress.countDocuments({ position: 42 })).toBe(1);
+  expect(await AiUsage.countDocuments({ count: 3 })).toBe(1);
+});
+
+it('accepts a book that already exists under another ID', async () => {
+  await seedBooks(options);
+  const { title, author } = await Book.findOneAndDelete({});
+  await Book.create({ title, author });
+
+  expect(await seedBooks(options)).toEqual({ inserted: 0, existing: 5 });
+});

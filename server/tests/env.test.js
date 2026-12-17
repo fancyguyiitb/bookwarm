@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadEnv, parseEnv } from '../src/config/env.js';
 
+const mongoUri = 'mongodb://localhost/x';
 const production = {
   NODE_ENV: 'production',
   CLIENT_ORIGIN: 'https://books.example.com',
@@ -12,11 +13,12 @@ const production = {
 
 describe('parseEnv', () => {
   it('applies local defaults in development', () => {
-    expect(parseEnv({ NODE_ENV: 'development' })).toEqual({
+    expect(parseEnv({ NODE_ENV: 'development', MONGODB_URI: mongoUri })).toEqual({
       nodeEnv: 'development',
       port: 4000,
       clientOrigin: 'http://localhost:5173',
-      mongoUri: undefined,
+      mongoUri,
+      sampleVideoUrl: expect.stringMatching(/^https:.*\.mp4$/),
     });
   });
 
@@ -32,6 +34,10 @@ describe('parseEnv', () => {
     expect(() => parseEnv({})).toThrow(/CLIENT_ORIGIN is required[\s\S]*MONGODB_URI is required/);
   });
 
+  it('requires a database in development too', () => {
+    expect(() => parseEnv({ NODE_ENV: 'development' })).toThrow('MONGODB_URI is required');
+  });
+
   it.each([
     ['NODE_ENV', 'staging'],
     ['PORT', 'abc'],
@@ -39,6 +45,7 @@ describe('parseEnv', () => {
     ['CLIENT_ORIGIN', 'https://books.example.com/'],
     ['CLIENT_ORIGIN', '*'],
     ['MONGODB_URI', 'https://cluster.example.com'],
+    ['SAMPLE_VIDEO_URL', 'file:///video.mp4'],
   ])('rejects %s=%s', (name, value) => {
     expect(() => parseEnv({ ...production, [name]: value })).toThrow(name);
   });
@@ -79,7 +86,9 @@ describe('loadEnv', () => {
     write('.env', 'NODE_ENV=development\nPORT=4001\nCLIENT_ORIGIN=http://localhost:1');
     write('.env.development', 'PORT=4002\nCLIENT_ORIGIN=http://localhost:2');
 
-    expect(loadEnv({ directory, processEnv: { PORT: '4003' } })).toMatchObject({
+    expect(
+      loadEnv({ directory, processEnv: { PORT: '4003', MONGODB_URI: mongoUri } }),
+    ).toMatchObject({
       port: 4003,
       clientOrigin: 'http://localhost:2',
     });
@@ -88,7 +97,8 @@ describe('loadEnv', () => {
   it('lets a NODE_ENV set by the host override .env', () => {
     write('.env', 'NODE_ENV=production');
 
-    const env = loadEnv({ directory, processEnv: { NODE_ENV: 'development' } });
+    const processEnv = { NODE_ENV: 'development', MONGODB_URI: mongoUri };
+    const env = loadEnv({ directory, processEnv });
 
     expect(env.nodeEnv).toBe('development');
   });

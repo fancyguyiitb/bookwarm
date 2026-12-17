@@ -19,7 +19,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['client/src/**/*.{js,jsx}'],
+    files: ['client/{src,tests}/**/*.{js,jsx}'],
     extends: [reactHooks.configs.flat.recommended, reactRefresh.configs.vite],
     languageOptions: {
       globals: globals.browser,

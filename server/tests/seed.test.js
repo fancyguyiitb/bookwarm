@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { AiUsage, Book, Note, PlaybackProgress } from '../src/models/index.js';
-import { seedBooks } from '../src/services/seed.service.js';
+import { seedBooks, seedNotes } from '../src/services/seed.service.js';
 import { useTestDatabase } from './helpers/database.js';
 
 useTestDatabase();
@@ -65,4 +65,38 @@ it('accepts a book that already exists under another ID', async () => {
   await Book.create({ title, author });
 
   expect(await seedBooks(options)).toEqual({ inserted: 0, existing: 5 });
+});
+
+it('adds three notes to every book, within the 10-second sample video', async () => {
+  await seedBooks(options);
+
+  expect(await seedNotes()).toEqual({ inserted: 15, existing: 0 });
+
+  for (const { _id } of await Book.find()) {
+    const notes = await Note.find({ bookId: _id });
+    expect(notes).toHaveLength(3);
+    for (const note of notes) {
+      expect(note.timestamp).toBeLessThan(10);
+      expect(note.createdAt).toBeInstanceOf(Date);
+    }
+  }
+});
+
+it('leaves existing notes as they are when run again', async () => {
+  await seedBooks(options);
+  await seedNotes();
+  const edited = await Note.findOne();
+  edited.content = 'My own words';
+  await edited.save();
+  const before = await Note.find().sort('_id').lean();
+
+  expect(await seedNotes()).toEqual({ inserted: 0, existing: 15 });
+  expect(await Note.find().sort('_id').lean()).toEqual(before);
+});
+
+it('leaves out the notes of a demo book that is not stored', async () => {
+  await seedBooks(options);
+  await Book.deleteOne({ _id: '665000000000000000000001' });
+
+  expect(await seedNotes()).toEqual({ inserted: 12, existing: 0 });
 });

@@ -5,8 +5,7 @@ import dotenv from 'dotenv';
 const SERVER_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ENVIRONMENTS = ['development', 'test', 'production'];
 const DEV_CLIENT_ORIGIN = 'http://localhost:5173';
-const DEFAULT_SAMPLE_VIDEO_URL =
-  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
+const DEFAULT_SAMPLE_VIDEO_URL = 'https://www.w3schools.com/html/mov_bbb.mp4';
 
 function isOrigin(value) {
   return URL.canParse(value) && new URL(value).origin === value;

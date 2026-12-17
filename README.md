@@ -1,21 +1,21 @@
-# Book Club Notes
+# Bookwarm
 
-A full-stack web application for book clubs to keep their notes in one place.
+A reading companion for book clubs. Browse the library, watch a book's video, and pin notes to the moments worth discussing. The video resumes where you left it.
 
-**Status: Phase 4, Notes API.** Books can be read, and notes can be created, listed, edited and deleted through the API. There is no playback API and there are no frontend features yet.
+**Status:** the library, video player, saved playback position and timestamped notes are complete (phases 1 to 6). There is one demo reader and no sign-in.
 
 ## Tech stack
 
-| Area         | Technology                               |
-| ------------ | ---------------------------------------- |
-| Frontend     | React 19, Vite 8, JavaScript             |
-| Styling      | Tailwind CSS 4 (official Vite plugin)    |
-| Backend      | Node.js (ES modules), Express 5          |
-| Database     | MongoDB Atlas, Mongoose 9                |
-| Validation   | Zod (requests), Mongoose (documents)     |
-| Logging      | Pino                                     |
-| Testing      | Vitest, Supertest, mongodb-memory-server |
-| Code quality | ESLint 10, Prettier 3                    |
+| Area         | Technology                                                      |
+| ------------ | --------------------------------------------------------------- |
+| Frontend     | React 19, React Router 7, Vite 8, JavaScript                    |
+| Styling      | Tailwind CSS 4 (official Vite plugin)                           |
+| Backend      | Node.js (ES modules), Express 5                                 |
+| Database     | MongoDB Atlas, Mongoose 9                                       |
+| Validation   | Zod (requests), Mongoose (documents)                            |
+| Logging      | Pino                                                            |
+| Testing      | Vitest, Supertest, React Testing Library, mongodb-memory-server |
+| Code quality | ESLint 10, Prettier 3                                           |
 
 ## Prerequisites
 
@@ -47,7 +47,7 @@ cp server/.env.example server/.env
 | `PORT`             | No                 | `4000`                                      | Port the API listens on         |
 | `CLIENT_ORIGIN`    | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows  |
 | `MONGODB_URI`      | Yes                | None                                        | MongoDB Atlas connection string |
-| `SAMPLE_VIDEO_URL` | No                 | An MDN sample clip                          | MP4 given to newly seeded books |
+| `SAMPLE_VIDEO_URL` | No                 | A 10-second sample clip                     | MP4 given to newly seeded books |
 
 Include a database name in `MONGODB_URI` (`...mongodb.net/<database>`), otherwise MongoDB uses one called `test`.
 
@@ -67,7 +67,11 @@ Configuration is validated at startup. The API exits with a list of problems if 
 
 ### Frontend
 
-`client/.env.example` documents `VITE_API_BASE_URL`, which is reserved for the API client and not read yet. Vite puts every `VITE_*` value in the public bundle, so never store secrets there.
+`VITE_API_BASE_URL` is the base URL of the API. It is optional: it defaults to `http://localhost:4000/api` in development, and to `/api` on the same host in production builds. To change it, copy `client/.env.example` to `client/.env.development` or `client/.env.production`. Vite puts every `VITE_*` value in the public bundle, so never store secrets there.
+
+### Video source
+
+The player uses the `videoUrl` stored with each book. `npm run seed` sets it from `SAMPLE_VIDEO_URL`, which defaults to `https://www.w3schools.com/html/mov_bbb.mp4`, a 10-second clip. The file has to be an MP4 that browsers can play (H.264), on a server that supports range requests, because seeking depends on them.
 
 All `.env` files are ignored by Git. Only the `.env.example` templates are committed.
 
@@ -77,9 +81,9 @@ All `.env` files are ignored by Git. Only the `.env.example` templates are commi
 npm run seed
 ```
 
-This adds five fictional books to the database in `MONGODB_URI`. It is safe to run again: it only adds books that are missing, and never changes or deletes existing books, notes, playback progress or AI usage. A seeded book that was deleted is added back.
+This adds five fictional books, with three notes each, to the database in `MONGODB_URI`. It is safe to run again: it only adds what is missing, and never changes or deletes existing books, notes, playback progress or AI usage. A seeded book or note that was deleted is added back.
 
-Changing `SAMPLE_VIDEO_URL` later affects only books added after the change.
+Changing `SAMPLE_VIDEO_URL` later affects only books added after the change. The seeded notes are pinned within the first 10 seconds, to fit the default video.
 
 ## Running locally
 
@@ -89,6 +93,8 @@ Use two terminals, from the repository root:
 npm run dev:server   # http://localhost:4000
 npm run dev:client   # http://localhost:5173
 ```
+
+Open http://localhost:5173 to use the application.
 
 Check the API:
 
@@ -122,25 +128,38 @@ Run these from the repository root:
 | `npm run lint:fix`     | Fix the lint problems that can be automated |
 | `npm run format`       | Format all files with Prettier              |
 | `npm run format:check` | Check formatting without changing files     |
-| `npm test`             | Run the backend tests                       |
+| `npm test`             | Run all tests                               |
+| `npm run test:server`  | Run the backend tests                       |
+| `npm run test:client`  | Run the frontend tests                      |
 | `npm run check`        | Run linting, the formatting check and tests |
 
-Each application also runs on its own. In `client`, use `npm run dev`, `npm run build` or `npm run preview`. In `server`, use `npm run dev`, `npm start`, `npm run seed`, `npm test` or `npm run test:watch`.
+Each application also runs on its own. In `client`, use `npm run dev`, `npm run build`, `npm run preview`, `npm test` or `npm run test:watch`. In `server`, use `npm run dev`, `npm start`, `npm run seed`, `npm test` or `npm run test:watch`.
+
+## Pages
+
+| Path         | Page                                                                  |
+| ------------ | --------------------------------------------------------------------- |
+| `/`          | The library. `?category=Fiction` or `?category=Nonfiction` filters it |
+| `/books/:id` | One book, with its video and notes                                    |
+
+Any other path shows a "not found" page.
 
 ## API
 
-| Endpoint                    | Purpose                     | Responses                                                  |
-| --------------------------- | --------------------------- | ---------------------------------------------------------- |
-| `GET /api/health`           | Liveness                    | 200 while the process is serving requests                  |
-| `GET /api/health/ready`     | Readiness                   | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
-| `GET /api/books`            | List books, sorted by title | 200, 400, 500, 503                                         |
-| `GET /api/books/:id`        | Get one book                | 200, 400, 404, 500, 503                                    |
-| `GET /api/books/:id/notes`  | List the notes of a book    | 200, 400, 404, 500, 503                                    |
-| `POST /api/books/:id/notes` | Add a note to a book        | 201, 400, 404, 413, 500, 503                               |
-| `PUT /api/notes/:noteId`    | Change the text of a note   | 200, 400, 404, 413, 500, 503                               |
-| `DELETE /api/notes/:noteId` | Delete a note               | 200, 400, 404, 500, 503                                    |
+| Endpoint                      | Purpose                         | Responses                                                  |
+| ----------------------------- | ------------------------------- | ---------------------------------------------------------- |
+| `GET /api/health`             | Liveness                        | 200 while the process is serving requests                  |
+| `GET /api/health/ready`       | Readiness                       | 200 if MongoDB answers a ping within 2 seconds, 503 if not |
+| `GET /api/books`              | List books, sorted by title     | 200, 400, 500, 503                                         |
+| `GET /api/books/:id`          | Get one book                    | 200, 400, 404, 500, 503                                    |
+| `GET /api/books/:id/notes`    | List the notes of a book        | 200, 400, 404, 500, 503                                    |
+| `POST /api/books/:id/notes`   | Add a note to a book            | 201, 400, 404, 413, 500, 503                               |
+| `PUT /api/notes/:noteId`      | Change the text of a note       | 200, 400, 404, 413, 500, 503                               |
+| `DELETE /api/notes/:noteId`   | Delete a note                   | 200, 400, 404, 500, 503                                    |
+| `GET /api/books/:id/progress` | Get the saved playback position | 200, 400, 404, 500, 503                                    |
+| `PUT /api/books/:id/progress` | Save the playback position      | 200, 400, 404, 413, 500, 503                               |
 
-To try them in Postman, import `postman/book-club-notes.postman_collection.json`. It expects the API on port 4000 and the demo books to be seeded.
+To try them in Postman, import `postman/bookwarm.postman_collection.json`. It expects the API on port 4000 and the demo books to be seeded.
 
 ### Books
 
@@ -272,6 +291,37 @@ An unknown book returns 404 `BOOK_NOT_FOUND`, and an unknown note returns 404 `N
 { "error": { "code": "NOTE_NOT_FOUND", "message": "Note not found" } }
 ```
 
+### Playback progress
+
+```bash
+curl http://localhost:4000/api/books/665000000000000000000001/progress
+curl -X PUT http://localhost:4000/api/books/665000000000000000000001/progress \
+  -H "Content-Type: application/json" \
+  -d '{"position": 4.5}'
+```
+
+```json
+{
+  "data": {
+    "bookId": "665000000000000000000001",
+    "position": 4.5,
+    "version": 1,
+    "updatedAt": "2026-01-01T12:00:00.000Z",
+    "applied": true
+  }
+}
+```
+
+Before anything has been saved, `GET` returns position 0, version 0 and a null `updatedAt`. Only `PUT` returns `applied`.
+
+| Body field | Rules                                                               |
+| ---------- | ------------------------------------------------------------------- |
+| `position` | Required. Seconds: a finite number, 0 or more                       |
+| `duration` | Optional. The length of the video. A `position` past it is rejected |
+| `version`  | Optional. A positive whole number that orders saves. See below      |
+
+A save with a `version` is stored only if that version is higher than the stored one. Otherwise the response is still 200, with `"applied": false` and the position that was kept. A save without a `version` is always stored.
+
 ### Errors
 
 Every failed request, apart from the readiness check, returns this structure. `details` is present only when specific fields are at fault:
@@ -307,10 +357,10 @@ In development, 5xx responses also include a `stack`. Each response has an `X-Re
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | `books`            | `title` and `author` (required, up to 200 characters), `description`, `category` (`Fiction` or `Nonfiction`), `coverImage`, `videoUrl`               | Unique `title` + `author`: prevents duplicate books |
 | `notes`            | `bookId` (required), `content` (required, 1 to 2000 characters after trimming), `timestamp` (required, seconds, 0 or more), `createdAt`, `updatedAt` | `bookId`: finds the notes of a book                 |
-| `playbackProgress` | `bookId` (required), `position` (seconds, 0 or more, default 0), `updatedAt`                                                                         | Unique `bookId`: one record per book                |
+| `playbackProgress` | `bookId` (required), `position` (seconds, 0 or more, default 0), `version` (orders saves), `updatedAt`                                               | Unique `bookId`: one record per book                |
 | `aiUsage`          | `date` (required, UTC, `YYYY-MM-DD`), `count` (whole number, 0 or more, default 0)                                                                   | Unique `date`: one counter per day                  |
 
-MongoDB does not enforce references, so saving a note or playback record checks that its book exists. Query updates such as `updateOne()` skip that check, so code that upserts by `bookId` has to make it.
+MongoDB does not enforce references, so saving a note or playback record checks that its book exists. Query updates such as `updateOne()` skip that check, so the progress service makes it before saving.
 
 ## Testing
 
@@ -318,7 +368,9 @@ MongoDB does not enforce references, so saving a note or playback record checks 
 npm test
 ```
 
-The tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books and Notes APIs, health checks, error handling, request validation and configuration, and they start the real server and seed script.
+The frontend tests run in jsdom with a simulated API and video element. They cover the library, the player controls, restoring and saving the position, and creating, editing and deleting notes. jsdom cannot play video, so check real playback in a browser.
+
+The backend tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books, Notes and Playback APIs, health checks, error handling, request validation and configuration, and they start the real server and seed script.
 
 The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 
@@ -326,13 +378,23 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 
 - [ ] Restrict the MongoDB Atlas IP access list to the API host. Remove `0.0.0.0/0`, which allows connections from anywhere.
 - [ ] Set `NODE_ENV=production`, `CLIENT_ORIGIN` and `MONGODB_URI` on the host.
+- [ ] Set `VITE_API_BASE_URL` when building the frontend, unless it shares a host with the API.
+- [ ] Make the web host serve `index.html` for unknown paths, so that `/books/:id` can be opened directly.
+- [ ] Host the sample video yourself. The default one belongs to another site, which can remove or block it.
 - [ ] Use `/api/health` as the liveness check and `/api/health/ready` as the readiness check.
 
 ## Project structure
 
 ```text
 ├── client/              React application
-│   └── src/             components, pages, hooks, services, context, utils
+│   ├── src/
+│   │   ├── pages/       Library, book and error pages
+│   │   ├── components/  Grouped into books, video, notes, layout and ui
+│   │   ├── hooks/       Loading data, notes, playback and video state
+│   │   ├── services/    API requests
+│   │   ├── context/     Short messages (toasts)
+│   │   └── utils/       Playback session, time formatting and error texts
+│   └── tests/
 ├── server/              Express API
 │   ├── src/
 │   │   ├── app.js       Builds the Express app
@@ -345,7 +407,7 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 │   │   ├── models/      Mongoose schemas and indexes
 │   │   ├── middleware/  Logging, validation, database and error handling
 │   │   ├── validators/  Zod schemas for requests
-│   │   ├── data/        Seed books
+│   │   ├── data/        Seed books and notes
 │   │   ├── scripts/     Seed command
 │   │   └── utils/       Logger and error class
 │   └── tests/
@@ -363,6 +425,28 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 - **Indexes are built at startup:** the unique indexes protect against duplicates, so the API does not accept requests without them. Startup only adds indexes. Removing or changing one is a manual step.
 - **Seeding uses fixed IDs:** a seeded book is recognised even after its title or author has been edited.
 - **Private data stays out of the logs:** request bodies, headers and query strings are not logged, and credentials are removed from connection strings.
+- **Playback logic lives outside React:** `client/src/utils/playback-session.js` restores and saves the position of one video element. The position changes many times a second, so only the components that show it render again.
+
+### Saving the playback position
+
+The frontend saves every 5 seconds while the position changes, on pause, half a second after the last seek, and when the reader leaves the page. Saves are skipped if the position moved less than 0.25 seconds. Nothing is saved until the stored position has been restored, so opening a book never overwrites it.
+
+Each save carries a `version` based on the clock, and always higher than the last one seen. MongoDB compares it in the same operation that writes, so a slow, older request cannot overwrite a newer position. Positions themselves are not compared, because moving backwards is valid.
+
+Trade-offs:
+
+- Playing the same book in two places at once keeps the position that was saved last, not the furthest one.
+- The server cannot see the video, so it checks a position only against the length the player reports.
+- Saving while the page closes is best effort. At worst, about 5 seconds are lost.
+- A failed save does not interrupt the video. It is tried again every 5 seconds while the page is open.
+
+## Known limitations
+
+- A video that was watched to the last half second starts from the beginning next time.
+- A note pinned past the end of the video, for example after the video was replaced, leads to its last moment.
+- If two edits to the same note arrive together, the later one wins.
+- On iPhones, full screen uses the system player, and the volume follows the hardware buttons.
+- Videos have no captions.
 
 ## Troubleshooting
 

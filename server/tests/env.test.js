@@ -62,7 +62,7 @@ describe('loadEnv', () => {
   let directory;
 
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), 'book-club-env-'));
+    directory = mkdtempSync(join(tmpdir(), 'bookwarm-env-'));
   });
 
   afterEach(() => {

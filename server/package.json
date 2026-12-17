@@ -1,5 +1,5 @@
 {
-  "name": "book-club-notes-server",
+  "name": "bookwarm-server",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -1,4 +1,5 @@
 import { Note } from '../models/index.js';
+import { insertIfMissing } from './insert-if-missing.js';
 
 const PUBLIC_FIELDS = 'bookId content timestamp createdAt updatedAt';
 
@@ -27,4 +28,9 @@ export function updateNoteContent(id, content) {
 export async function deleteNoteById(id) {
   const { deletedCount } = await Note.deleteOne({ _id: id });
   return deletedCount === 1;
+}
+
+export function insertNoteIfMissing(data) {
+  const now = new Date();
+  return insertIfMissing(Note, { ...data, createdAt: now, updatedAt: now });
 }

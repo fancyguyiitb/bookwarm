@@ -1,6 +1,5 @@
 import { Book } from '../models/index.js';
-
-const DUPLICATE_KEY = 11000;
+import { insertIfMissing } from './insert-if-missing.js';
 
 // Listed explicitly so that a field added to the schema later is not exposed by accident.
 const PUBLIC_FIELDS = 'title author description category coverImage videoUrl';
@@ -19,22 +18,4 @@ export async function bookExists(id) {
   return (await Book.exists({ _id: id })) !== null;
 }
 
-/**
- * Inserts a book unless one with the same ID, or the same title and author, is
- * already stored. Existing books are never modified. Returns whether it inserted.
- */
-export async function insertBookIfMissing(data) {
-  const book = new Book(data);
-  // Update validators do not cover $setOnInsert, so validate the document first.
-  await book.validate();
-  const { _id, ...fields } = book.toObject();
-
-  try {
-    const result = await Book.updateOne({ _id }, { $setOnInsert: fields }, { upsert: true });
-    return result.upsertedCount === 1;
-  } catch (error) {
-    // The title and author are taken, or another seed run inserted it first.
-    if (error.code === DUPLICATE_KEY) return false;
-    throw error;
-  }
-}
+export const insertBookIfMissing = (data) => insertIfMissing(Book, data);

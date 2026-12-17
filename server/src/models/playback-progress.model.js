@@ -6,6 +6,8 @@ const playbackProgressSchema = new mongoose.Schema(
     bookId: { type: mongoose.Schema.Types.ObjectId, ref: 'Book', required: true },
     // Seconds from the start of the video.
     position: { type: Number, default: 0, min: 0, validate: finiteNumber },
+    // Orders saves: a request with a lower version than the stored one is out of date.
+    version: { type: Number, default: 0, min: 0, validate: finiteNumber },
   },
   {
     collection: 'playbackProgress',

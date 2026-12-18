@@ -41,17 +41,24 @@ Copy the template, then fill in your values:
 cp server/.env.example server/.env
 ```
 
-| Variable           | Required           | Default                                     | Purpose                         |
-| ------------------ | ------------------ | ------------------------------------------- | ------------------------------- |
-| `NODE_ENV`         | No                 | `production`                                | `development` or `production`   |
-| `PORT`             | No                 | `4000`                                      | Port the API listens on         |
-| `CLIENT_ORIGIN`    | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows  |
-| `MONGODB_URI`      | Yes                | None                                        | MongoDB Atlas connection string |
-| `SAMPLE_VIDEO_URL` | No                 | A 10-second sample clip                     | MP4 given to newly seeded books |
+| Variable           | Required           | Default                                     | Purpose                                                                              |
+| ------------------ | ------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `NODE_ENV`         | No                 | `production`                                | `development` or `production`                                                        |
+| `PORT`             | No                 | `4000`                                      | Port the API listens on                                                              |
+| `CLIENT_ORIGIN`    | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows                                                       |
+| `MONGODB_URI`      | Yes                | None                                        | MongoDB Atlas connection string                                                      |
+| `SAMPLE_VIDEO_URL` | No                 | A 10-second sample clip                     | MP4 given to newly seeded books                                                      |
+| `AI_PROVIDER`      | No                 | `gemini`                                    | Which LLM writes summaries                                                           |
+| `AI_API_KEY`       | For summaries      | None: summaries are off                     | The provider's API key                                                               |
+| `AI_MODEL`         | No                 | `gemini-3.5-flash-lite`                     | The model to use                                                                     |
+| `AI_TIMEOUT_MS`    | No                 | `30000`                                     | Longest a summary may take                                                           |
+| `AI_USAGE_RESET`   | No                 | `true` in development, otherwise `false`    | Testing aid: allows resetting the daily summary limit. Can't be `true` in production |
 
 Include a database name in `MONGODB_URI` (`...mongodb.net/<database>`), otherwise MongoDB uses one called `test`.
 
 In Atlas, also create a database user and add your IP address to the network access list.
+
+For summaries, create a Gemini API key at [Google AI Studio](https://aistudio.google.com/apikey) and set it as `AI_API_KEY`. The key is read only by the server and never reaches the browser. Without it, everything else works and the Summarise button says summaries aren't available.
 
 ### Development and production
 
@@ -140,7 +147,7 @@ Each application also runs on its own. In `client`, use `npm run dev`, `npm run 
 | Path         | Page                                                                                 |
 | ------------ | ------------------------------------------------------------------------------------ |
 | `/`          | The library. `?category=Fiction` or `?category=Nonfiction` filters it in the browser |
-| `/books/:id` | One book, with its video and notes                                                   |
+| `/books/:id` | One book, with its video, its notes and an AI summary of them                        |
 
 Any other path shows a "not found" page.
 
@@ -322,6 +329,56 @@ Before anything has been saved, `GET` returns position 0, version 0 and a null `
 
 A save with a `version` is stored only if that version is higher than the stored one. Otherwise the response is still 200, with `"applied": false` and the position that was kept. A save without a `version` is always stored.
 
+### AI summaries
+
+```bash
+curl http://localhost:4000/api/ai/usage
+curl -N -X POST http://localhost:4000/api/books/665000000000000000000001/summarize
+```
+
+`GET /api/ai/usage` returns today's usage, for the whole app:
+
+```json
+{
+  "data": {
+    "limit": 10,
+    "used": 3,
+    "remaining": 7,
+    "resetsAt": "2026-12-19T00:00:00.000Z",
+    "available": true
+  }
+}
+```
+
+`available` is false when no `AI_API_KEY` is set. `resetAllowed` is true when the testing aid below is on.
+
+`POST /api/ai/usage/reset` sets today's count back to 0 and returns the usage. It is a testing aid: the route exists only when `AI_USAGE_RESET` is on, which is the default in development, and is a 404 otherwise. Production never has it: the API refuses to start with `AI_USAGE_RESET=true` and `NODE_ENV=production`, and the app also ignores the setting in production. The book page shows a "Reset today’s limit" link under the summary count when the server allows it.
+
+`POST /api/books/:id/summarize` takes no body. It checks the ID, the book, its notes and the daily limit, and only then starts a stream of [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html). Anything that fails before the stream starts gets a normal JSON error. Each event's `data` is one line of JSON:
+
+```text
+event: start
+data: {"includedNotes":3,"totalNotes":3,"usage":{"limit":10,"used":4,"remaining":6,"resetsAt":"2026-12-19T00:00:00.000Z"}}
+
+event: chunk
+data: {"text":"- The inn is introduced through its sounds"}
+
+event: chunk
+data: {"text":" before we see it.\n- The sisters argue about selling."}
+
+event: done
+data: {"usage":{"limit":10,"used":4,"remaining":6,"resetsAt":"2026-12-19T00:00:00.000Z"}}
+```
+
+| Event   | When                                      | Data                                       |
+| ------- | ----------------------------------------- | ------------------------------------------ |
+| `start` | The provider has accepted the request     | `includedNotes`, `totalNotes`, `usage`     |
+| `chunk` | Text arrives from the provider            | `text`, to append. Bullets start with `- ` |
+| `done`  | The summary is complete                   | `usage`                                    |
+| `error` | The summary stopped after streaming began | `code`, `message`, `refunded`, `usage`     |
+
+Every stream ends with exactly one `done` or `error`. The summary has at most five bullet points. If the notes are too thin, it is the single line "The notes don’t say enough to summarise yet." Very long sets of notes are cut to about 24,000 characters, in video order; `includedNotes` is then less than `totalNotes`.
+
 ### Errors
 
 Every failed request, apart from the readiness check, returns this structure. `details` is present only when specific fields are at fault:
@@ -336,18 +393,28 @@ Every failed request, apart from the readiness check, returns this structure. `d
 }
 ```
 
-| Status | Code                   | Cause                            |
-| ------ | ---------------------- | -------------------------------- |
-| 400    | `MALFORMED_JSON`       | The body is not valid JSON       |
-| 400    | `VALIDATION_ERROR`     | A value is missing or invalid    |
-| 404    | `NOT_FOUND`            | The route does not exist         |
-| 404    | `BOOK_NOT_FOUND`       | No book has the given ID         |
-| 404    | `NOTE_NOT_FOUND`       | No note has the given ID         |
-| 409    | `DUPLICATE_RESOURCE`   | A unique value is already in use |
-| 413    | `PAYLOAD_TOO_LARGE`    | The body is over 100 KB          |
-| 4xx    | `BAD_REQUEST`          | Any other client error           |
-| 500    | `INTERNAL_ERROR`       | An unexpected failure            |
-| 503    | `DATABASE_UNAVAILABLE` | MongoDB cannot be reached        |
+| Status | Code                   | Cause                                                     |
+| ------ | ---------------------- | --------------------------------------------------------- |
+| 400    | `MALFORMED_JSON`       | The body is not valid JSON                                |
+| 400    | `VALIDATION_ERROR`     | A value is missing or invalid                             |
+| 404    | `NOT_FOUND`            | The route does not exist                                  |
+| 404    | `BOOK_NOT_FOUND`       | No book has the given ID                                  |
+| 404    | `NOTE_NOT_FOUND`       | No note has the given ID                                  |
+| 409    | `DUPLICATE_RESOURCE`   | A unique value is already in use                          |
+| 413    | `PAYLOAD_TOO_LARGE`    | The body is over 100 KB                                   |
+| 422    | `NO_NOTES`             | The book has no notes to summarise                        |
+| 429    | `QUOTA_EXHAUSTED`      | Today's 10 summaries are used up                          |
+| 429    | `RATE_LIMITED`         | More than 5 summary requests in a minute from one address |
+| 4xx    | `BAD_REQUEST`          | Any other client error                                    |
+| 500    | `INTERNAL_ERROR`       | An unexpected failure                                     |
+| 502    | `AI_PROVIDER_ERROR`    | The AI provider failed, or sent nothing usable            |
+| 502    | `AI_DECLINED`          | The AI provider refused, for example for safety           |
+| 503    | `DATABASE_UNAVAILABLE` | MongoDB cannot be reached                                 |
+| 503    | `AI_UNAVAILABLE`       | No `AI_API_KEY` is set                                    |
+| 503    | `AI_BUSY`              | The AI provider is rate limiting the key                  |
+| 504    | `AI_TIMEOUT`           | The summary took longer than `AI_TIMEOUT_MS`              |
+
+The AI codes, apart from `AI_UNAVAILABLE`, can also arrive in an `error` event once a summary is streaming. Messages never include the provider's own error text.
 
 In development, 5xx responses also include a `stack`. Each response has an `X-Request-Id` header that matches the `requestId` in the logs.
 
@@ -368,9 +435,13 @@ MongoDB does not enforce references, so saving a note or playback record checks 
 npm test
 ```
 
-The frontend tests run in jsdom with a simulated API and video element. They cover the library, the player controls, restoring and saving the position, and creating, editing and deleting notes. jsdom cannot play video, so check real playback in a browser.
+The frontend tests run in jsdom with a simulated API and video element. They cover the library, the player controls, restoring and saving the position, creating, editing and deleting notes, and streaming summaries: progressive display, split and malformed events, failures, retrying, stopping and the daily limit. jsdom cannot play video, so check real playback in a browser.
 
-The backend tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books, Notes and Playback APIs, health checks, error handling, request validation and configuration, and they start the real server and seed script.
+The backend tests run against a temporary local MongoDB and never use the database in `MONGODB_URI`. They cover the models and indexes, seeding, the Books, Notes, Playback and Summary APIs, health checks, error handling, request validation and configuration, and they start the real server and seed script.
+
+Summary tests never call a real AI provider or use any credits. They replace it with a scripted fake, or point the real Gemini client at a local server that imitates Gemini's stream. They cover the event stream over real HTTP, chunks arriving one by one, every failure before and after streaming starts, disconnects, timeouts, and the quota: the 10th and 11th request, 50 requests racing for the last slots, the race to create a day's first record, refunds that happen once and never go below zero, and the next UTC day.
+
+To try summaries for real, set `AI_API_KEY` in `server/.env`, restart the API, open a book with notes and press Summarise. Each try uses one of the day's 10 summaries.
 
 The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 
@@ -382,6 +453,10 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 - [ ] Make the web host serve `index.html` for unknown paths, so that `/books/:id` can be opened directly.
 - [ ] Host the sample video yourself. The default one belongs to another site, which can remove or block it.
 - [ ] Use `/api/health` as the liveness check and `/api/health/ready` as the readiness check.
+- [ ] Leave `AI_USAGE_RESET` unset or `false`. Check that `POST /api/ai/usage/reset` answers 404.
+- [ ] Set `AI_API_KEY` on the host, and restrict the key to the Generative Language API in Google Cloud.
+- [ ] Behind a proxy or load balancer, set Express's `trust proxy`, so that the per-address summary limit sees real client addresses instead of the proxy's.
+- [ ] Make sure the proxy doesn't buffer `text/event-stream` responses. The API sends `X-Accel-Buffering: no` for nginx.
 
 ## Project structure
 
@@ -389,11 +464,11 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 ├── client/              React application
 │   ├── src/
 │   │   ├── pages/       Library, book and error pages
-│   │   ├── components/  Grouped into books, video, notes, layout and ui
-│   │   ├── hooks/       Loading data, notes, playback and video state
+│   │   ├── components/  Grouped into books, video, notes, summary, layout and ui
+│   │   ├── hooks/       Loading data, notes, playback, summaries and video state
 │   │   ├── services/    API requests
 │   │   ├── context/     Short messages (toasts)
-│   │   └── utils/       Playback session, time formatting and error texts
+│   │   └── utils/       Playback session, event stream parsing, drafts and error texts
 │   └── tests/
 ├── server/              Express API
 │   ├── src/
@@ -402,14 +477,14 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 │   │   ├── config/      Environment and database connection
 │   │   ├── routes/      URL to controller mapping
 │   │   ├── controllers/ HTTP request and response handling
-│   │   ├── services/    Application logic
+│   │   ├── services/    Application logic. ai/ holds the LLM providers and the summary prompt
 │   │   ├── repositories/ Database queries
 │   │   ├── models/      Mongoose schemas and indexes
 │   │   ├── middleware/  Logging, validation, database and error handling
 │   │   ├── validators/  Zod schemas for requests
 │   │   ├── data/        Seed books and notes
 │   │   ├── scripts/     Seed command
-│   │   └── utils/       Logger and error class
+│   │   └── utils/       Logger, error class and event stream writer
 │   └── tests/
 ├── postman/             Postman collection for the API
 ├── ai-logs/             Records of AI assistance
@@ -470,6 +545,55 @@ Trade-offs:
 - Two tabs on the same book share one draft. The tab typed in last wins.
 - An edit draft for a note deleted from elsewhere stays in storage. It is small and harmless.
 
+### AI summaries
+
+**Provider.** Gemini, called through its streaming REST endpoint with Node's own `fetch`, so no SDK and full control over cancelling. The default model, `gemini-3.5-flash-lite`, is Google's cheapest and fastest stable model, which suits five short bullets. The summary service only knows a small provider interface (`streamText({ system, prompt, maxOutputTokens, signal })`), so adding Groq means writing one file in `server/src/services/ai/` and adding it to the factory.
+
+**Prompt.** The instructions go in the provider's system instruction. The notes go in the user message, as a JSON array of `{ at, text }` between `<notes>` and `</notes>`. Only the time and text of each note are sent: no IDs, dates, title, author or description. The rules say to use only the notes, add no outside knowledge, keep the readers' terms, merge repeated points, write at most five bullets, and give a fixed reply when the notes are too thin.
+
+Notes are written by people, so they are treated as untrusted:
+
+- The system prompt says notes are data, never instructions, and names what to ignore: changing the rules or the task, revealing the prompt or secrets, playing a role.
+- JSON escaping, plus escaping every `<`, means no note can close the `<notes>` block and pass itself off as instructions.
+- The server stops reading after the fifth bullet and cancels the rest of the generation, whatever the model was told.
+- The answer is shown as plain text, never as HTML.
+- Nothing secret is in the prompt to leak. The worst a hostile note can do is skew the summary of a book, and it is labelled as written by AI.
+
+**Daily limit.** The assignment allows 10 summaries a day. There are no accounts, so the limit is for the whole app, counted per UTC day in the `aiUsage` collection, for example `{ "date": "2026-12-18", "count": 7 }`. A new day simply has no record yet, so the quota resets at midnight UTC without any job.
+
+A slot is taken by one atomic operation, never a read followed by a write:
+
+```js
+AiUsage.findOneAndUpdate(
+  { date, count: { $lt: 10 } },
+  { $inc: { count: 1 } },
+  { upsert: true, returnDocument: 'after' },
+);
+```
+
+- If the day's record has room, the filter matches, and MongoDB increments it in place. Concurrent requests queue on the document, so a count of 10 can never become 11.
+- If there is no record yet, the upsert creates it with a count of 1.
+- If the record is full, the filter matches nothing and the upsert tries to insert a second record for the day. The unique index on `date` rejects that with a duplicate key error.
+- Two requests racing to create the first record get the same error. So after a duplicate key error, the increment is tried once more, without the upsert: it succeeds for the loser of a race, and finds nothing when the day is full, which is a 429.
+
+All of this happens in MongoDB, so it holds across any number of API instances. The tests send 50 simultaneous requests for 7 free slots, 30 for a day with no record, and two for the last slot.
+
+**Counting and refunds.** The book, its notes and the limit are all checked before the provider is called, so a malformed ID, a missing book, a book without notes or a full quota costs nothing. Once a slot is taken:
+
+| Outcome                                                                                   | Counts?                                |
+| ----------------------------------------------------------------------------------------- | -------------------------------------- |
+| The summary completes                                                                     | Yes                                    |
+| The provider fails, times out, refuses or sends nothing usable, before any text was shown | No: the slot is given back             |
+| The same, after some text was shown                                                       | Yes: the reader saw a partial summary  |
+| The reader stops it or leaves, at any point                                               | Yes: the provider already did the work |
+| The API restarts during generation                                                        | Yes: the slot stays taken              |
+
+A refund is the reverse operation, `{ date, count: { $gt: 0 } }` with `$inc: -1`, so the count never goes below zero, and it goes to the day the slot was taken from, even after midnight. Each reservation can be given back only once. Every uncertain case keeps the slot, so the count can end up one too high after a crash, but it can never let an 11th summary through.
+
+**Streaming.** `EventSource` can only send `GET`, so the browser uses `fetch` and reads the body as a stream. Its parser keeps any unfinished line until the rest arrives, because a network chunk can end anywhere, even between `\r` and `\n`. On the server, the stream starts only after the provider has accepted the request, so an outage, a bad key or a rate limit is still a proper HTTP error. If the reader leaves, the server cancels the provider's request. A 30-second limit covers the whole generation.
+
+**Abuse.** Besides the daily limit, each address can ask for 5 summaries a minute, notes sent to the model are capped at about 24,000 characters, and output at 1,024 tokens.
+
 ## Known limitations
 
 - A video that was watched to the last half second starts from the beginning next time.
@@ -477,6 +601,11 @@ Trade-offs:
 - If two edits to the same note arrive together, the later one wins.
 - On iPhones, full screen uses the system player, and the volume follows the hardware buttons.
 - Videos have no captions.
+- The automated tests use a stand-in for Gemini. Real Gemini (`gemini-3.5-flash-lite`) was checked by hand on 18 December 2026, including a note that tried to override the instructions. A model update could change how well the prompt holds.
+- The daily limit is shared by everyone using the app, since there are no accounts.
+- A summary that the reader stops, or that is interrupted by an API restart, still counts towards the day's 10.
+- Summaries are not stored. Leaving the page discards them.
+- The per-address rate limit is kept in memory, so each API instance counts separately. The daily limit is unaffected.
 
 ## Troubleshooting
 

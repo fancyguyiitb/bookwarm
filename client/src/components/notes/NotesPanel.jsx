@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { useNotes } from '../../hooks/use-notes.js';
 import Button from '../ui/Button.jsx';
 import Skeleton from '../ui/Skeleton.jsx';
+import SummaryPanel from '../summary/SummaryPanel.jsx';
 import NoteForm from './NoteForm.jsx';
 import NoteItem from './NoteItem.jsx';
 
@@ -28,6 +29,12 @@ export default function NotesPanel({ bookId, video, onSeek }) {
       >
         Notes
       </h2>
+      {/* Keyed by book, so a summary never carries over to another book. */}
+      <SummaryPanel
+        key={bookId}
+        bookId={bookId}
+        noteCount={status === 'ready' ? notes.length : undefined}
+      />
       <NoteForm bookId={bookId} video={video} onCreate={create} />
 
       <div className="mt-6 border-t border-rule pt-6">

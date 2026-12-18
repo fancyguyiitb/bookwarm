@@ -103,3 +103,20 @@
     outline-offset: -3px;
   }
 }
+
+/* Shows that a streaming summary is still being written. */
+.summary-caret {
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 0.125em;
+  vertical-align: text-bottom;
+  background-color: var(--color-cobalt);
+  animation: summary-blink 1s steps(2, start) infinite;
+}
+
+@keyframes summary-blink {
+  to {
+    visibility: hidden;
+  }
+}

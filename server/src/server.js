@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { loadEnv } from './config/env.js';
 import { ensureIndexes } from './models/index.js';
+import { createAiProvider } from './services/ai/ai.provider.js';
 import { logger } from './utils/logger.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -56,11 +57,18 @@ async function start() {
   await connectDatabase(env.mongoUri);
   await ensureIndexes();
 
-  const server = createApp(env).listen(env.port);
+  const aiProvider = createAiProvider(env.ai);
+  const ai = { provider: aiProvider, timeoutMs: env.ai.timeoutMs, usageReset: env.ai.usageReset };
+  const server = createApp({ ...env, ai }).listen(env.port);
   // Rejects if the server emits 'error' first, for example when the port is in use.
   await once(server, 'listening');
   registerShutdown(server);
   logger.info({ port: env.port, environment: env.nodeEnv }, 'API listening');
+  // Which provider and model, never the key.
+  if (aiProvider)
+    logger.info({ provider: aiProvider.name, model: aiProvider.model }, 'Summaries on');
+  else logger.warn('Summaries off: AI_API_KEY is not set');
+  if (env.ai.usageReset) logger.warn('Testing aid on: the daily summary limit can be reset');
 }
 
 try {

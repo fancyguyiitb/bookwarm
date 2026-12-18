@@ -289,6 +289,92 @@
       ]
     },
     {
+      "name": "AI summaries",
+      "description": "Summaries use one of the app's 10 daily slots each. The summarize response is a stream of server-sent events; Postman shows the events once the stream ends.",
+      "item": [
+        {
+          "name": "Today's usage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Reports the daily limit', () => pm.expect(pm.response.json().data.limit).to.eql(10));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/ai/usage"
+          }
+        },
+        {
+          "name": "Reset today's limit (testing aid, not in production)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Resets in development, absent elsewhere', () => pm.expect([200, 404]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) pm.test('Nothing used', () => pm.expect(pm.response.json().data.used).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/ai/usage/reset"
+          }
+        },
+        {
+          "name": "Summarise a book's notes (uses a daily slot)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Streams events, or explains why not', () => pm.expect([200, 422, 429, 503]).to.include(pm.response.code));",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('Is an event stream', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('text/event-stream'));",
+                  "  pm.test('Ends with done or error', () => pm.expect(pm.response.text()).to.match(/event: (done|error)\\n/));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/books/{{bookId}}/summarize"
+          }
+        },
+        {
+          "name": "Summarise with a malformed ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Status is 400', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/books/not-an-id/summarize"
+          }
+        }
+      ]
+    },
+    {
       "name": "Errors",
       "item": [
         {

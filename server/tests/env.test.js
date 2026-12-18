@@ -19,7 +19,70 @@ describe('parseEnv', () => {
       clientOrigin: 'http://localhost:5173',
       mongoUri,
       sampleVideoUrl: expect.stringMatching(/^https:.*\.mp4$/),
+      ai: {
+        provider: 'gemini',
+        apiKey: null,
+        model: 'gemini-3.5-flash-lite',
+        timeoutMs: 30_000,
+        usageReset: true,
+      },
     });
+  });
+
+  it('reads the AI settings, trimming the key', () => {
+    const { ai } = parseEnv({
+      ...production,
+      AI_PROVIDER: 'gemini',
+      AI_API_KEY: '  secret-key \n',
+      AI_MODEL: 'gemini-3.6-flash',
+      AI_TIMEOUT_MS: '15000',
+    });
+    expect(ai).toEqual({
+      provider: 'gemini',
+      apiKey: 'secret-key',
+      model: 'gemini-3.6-flash',
+      timeoutMs: 15_000,
+      usageReset: false,
+    });
+  });
+
+  it('allows resetting the daily limit by default in development only', () => {
+    expect(parseEnv({ NODE_ENV: 'development', MONGODB_URI: mongoUri }).ai.usageReset).toBe(true);
+    expect(parseEnv({ NODE_ENV: 'test', MONGODB_URI: mongoUri }).ai.usageReset).toBe(false);
+    expect(parseEnv(production).ai.usageReset).toBe(false);
+    const off = { NODE_ENV: 'development', MONGODB_URI: mongoUri, AI_USAGE_RESET: 'false' };
+    expect(parseEnv(off).ai.usageReset).toBe(false);
+  });
+
+  it('refuses to start production with the daily limit reset enabled', () => {
+    expect(() => parseEnv({ ...production, AI_USAGE_RESET: 'true' })).toThrow(
+      'AI_USAGE_RESET cannot be enabled in production',
+    );
+    // An unset NODE_ENV means production, so the same applies.
+    expect(() => parseEnv({ ...production, NODE_ENV: '', AI_USAGE_RESET: 'true' })).toThrow(
+      'AI_USAGE_RESET',
+    );
+  });
+
+  it('rejects an AI_USAGE_RESET that is not true or false', () => {
+    expect(() => parseEnv({ ...production, AI_USAGE_RESET: 'yes' })).toThrow(
+      'AI_USAGE_RESET must be true or false',
+    );
+  });
+
+  it.each([
+    ['AI_PROVIDER', 'openai'],
+    ['AI_MODEL', 'models/../x?key=1'],
+    ['AI_TIMEOUT_MS', '500'],
+    ['AI_TIMEOUT_MS', 'soon'],
+  ])('rejects an invalid %s', (name, value) => {
+    expect(() => parseEnv({ ...production, [name]: value })).toThrow(name);
+  });
+
+  it('never repeats the AI key in an error', () => {
+    const parse = () => parseEnv({ ...production, AI_API_KEY: 'hunter2-key', AI_TIMEOUT_MS: 'x' });
+    expect(parse).toThrow();
+    expect(() => parse()).not.toThrow(/hunter2/);
   });
 
   it('accepts a complete production configuration', () => {

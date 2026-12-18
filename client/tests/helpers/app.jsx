@@ -37,7 +37,20 @@ const notFound = (code) => reply(404, { error: { code, message: 'Not found' } })
  * call. `intercept(method, pathEnd, respond)` overrides matching calls until the
  * function it returns is called; `respond` can return `fail(status)` or a promise.
  */
-export function mockApi({ notes = [], progress = { position: 0, version: 0 } } = {}) {
+export const usageOf = (remaining, { available = true, resetAllowed = false } = {}) => ({
+  limit: 10,
+  used: 10 - remaining,
+  remaining,
+  resetsAt: '2026-12-19T00:00:00.000Z',
+  available,
+  resetAllowed,
+});
+
+export function mockApi({
+  notes = [],
+  progress = { position: 0, version: 0 },
+  usage = usageOf(10),
+} = {}) {
   const requests = [];
   const overrides = new Set();
   const stored = { notes: [...notes], progress };
@@ -45,6 +58,9 @@ export function mockApi({ notes = [], progress = { position: 0, version: 0 } } =
 
   function respond(method, path, query, body) {
     const [, resource, id, child] = path.split('/');
+    if (resource === 'ai' && method === 'POST')
+      return reply(200, { data: { ...usage, used: 0, remaining: 10 } });
+    if (resource === 'ai') return reply(200, { data: usage });
     if (resource === 'books' && !id) {
       const category = query.get('category');
       return reply(200, { data: books.filter((b) => !category || b.category === category) });

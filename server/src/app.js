@@ -7,13 +7,25 @@ import bookRoutes from './routes/book.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import noteRoutes from './routes/note.routes.js';
 import progressRoutes from './routes/progress.routes.js';
+import { createSummaryRoutes } from './routes/summary.routes.js';
+import { createSummaryService } from './services/summary.service.js';
 
 // Without this, browsers send a preflight with almost every periodic progress save.
 const PREFLIGHT_CACHE_SECONDS = 600;
 
-/** Builds the Express app without opening a port or a database connection. */
-export function createApp({ clientOrigin, nodeEnv }) {
+/**
+ * Builds the Express app without opening a port or a database connection. `ai.provider`
+ * writes summaries; without one, summaries answer 503 and everything else works.
+ */
+export function createApp({ clientOrigin, nodeEnv, ai = {} }) {
   const app = express();
+  const summaries = createSummaryService({
+    provider: ai.provider ?? null,
+    timeoutMs: ai.timeoutMs,
+    now: ai.now,
+    // Checked here as well as in the configuration: production never gets the reset.
+    allowUsageReset: Boolean(ai.usageReset) && nodeEnv !== 'production',
+  });
 
   app.use(requestLogger);
   app.use(helmet());
@@ -24,6 +36,7 @@ export function createApp({ clientOrigin, nodeEnv }) {
   app.use('/api/books', bookRoutes);
   app.use('/api', noteRoutes);
   app.use('/api', progressRoutes);
+  app.use('/api', createSummaryRoutes(summaries, { rateLimit: ai.rateLimit }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ exposeStack: nodeEnv === 'development' }));

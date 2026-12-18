@@ -1,4 +1,4 @@
-const BASE_URL =
+export const BASE_URL =
   import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? 'http://localhost:4000/api' : '/api');
 const TIMEOUT_MS = 15_000;
 

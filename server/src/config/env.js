@@ -6,6 +6,10 @@ const SERVER_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ENVIRONMENTS = ['development', 'test', 'production'];
 const DEV_CLIENT_ORIGIN = 'http://localhost:5173';
 const DEFAULT_SAMPLE_VIDEO_URL = 'https://www.w3schools.com/html/mov_bbb.mp4';
+// The model each provider uses when AI_MODEL is not set.
+const DEFAULT_AI_MODELS = { gemini: 'gemini-3.5-flash-lite' };
+const AI_PROVIDERS = Object.keys(DEFAULT_AI_MODELS);
+const DEFAULT_AI_TIMEOUT_MS = 30_000;
 
 function isOrigin(value) {
   return URL.canParse(value) && new URL(value).origin === value;
@@ -20,6 +24,13 @@ export function parseEnv(source) {
   const clientOrigin = source.CLIENT_ORIGIN || (isProduction ? undefined : DEV_CLIENT_ORIGIN);
   const mongoUri = source.MONGODB_URI;
   const sampleVideoUrl = source.SAMPLE_VIDEO_URL || DEFAULT_SAMPLE_VIDEO_URL;
+  const aiProvider = source.AI_PROVIDER || 'gemini';
+  const aiApiKey = source.AI_API_KEY?.trim() || null;
+  const aiModel = source.AI_MODEL?.trim() || DEFAULT_AI_MODELS[aiProvider];
+  const aiTimeoutMs = Number(source.AI_TIMEOUT_MS || DEFAULT_AI_TIMEOUT_MS);
+  // A testing aid: on by default in development only, and never allowed in production.
+  const usageResetSetting = source.AI_USAGE_RESET || (nodeEnv === 'development' ? 'true' : 'false');
+  const aiUsageReset = usageResetSetting === 'true';
 
   const problems = [];
   if (!ENVIRONMENTS.includes(nodeEnv)) {
@@ -43,11 +54,34 @@ export function parseEnv(source) {
     problems.push('SAMPLE_VIDEO_URL must be an http or https URL');
   }
 
+  if (!AI_PROVIDERS.includes(aiProvider)) {
+    problems.push(`AI_PROVIDER must be one of: ${AI_PROVIDERS.join(', ')}`);
+  }
+  if (aiModel && !/^[\w.-]+$/.test(aiModel)) {
+    problems.push('AI_MODEL must be a model ID such as gemini-3.5-flash-lite');
+  }
+  if (!['true', 'false'].includes(usageResetSetting)) {
+    problems.push('AI_USAGE_RESET must be true or false');
+  } else if (aiUsageReset && isProduction) {
+    problems.push('AI_USAGE_RESET cannot be enabled in production');
+  }
+  if (!Number.isInteger(aiTimeoutMs) || aiTimeoutMs < 1000 || aiTimeoutMs > 120_000) {
+    problems.push('AI_TIMEOUT_MS must be a whole number of milliseconds from 1000 to 120000');
+  }
+
   if (problems.length > 0) {
     throw new Error(`Invalid environment configuration:\n  - ${problems.join('\n  - ')}`);
   }
 
-  return Object.freeze({ nodeEnv, port, clientOrigin, mongoUri, sampleVideoUrl });
+  // Without a key, summaries are switched off and everything else works.
+  const ai = Object.freeze({
+    provider: aiProvider,
+    apiKey: aiApiKey,
+    model: aiModel,
+    timeoutMs: aiTimeoutMs,
+    usageReset: aiUsageReset,
+  });
+  return Object.freeze({ nodeEnv, port, clientOrigin, mongoUri, sampleVideoUrl, ai });
 }
 
 /**

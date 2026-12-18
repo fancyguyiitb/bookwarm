@@ -1,0 +1,1 @@
+find the chat at: https://chatgpt.com/share/6b255dbe-7e54-83ec-bc79-1afacaffef14

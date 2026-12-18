@@ -1,0 +1,96 @@
+# The whole app: `docker compose up --build`, then open http://localhost:8080
+#
+#   browser ──▶ web (Nginx :8080) ──/api──▶ api (Node :4000) ──▶ mongo (:27017)
+#
+# Only `web` is published on the host. The API and MongoDB are reachable only from other
+# containers, by their service names. Optional settings, such as the AI key, come from a
+# `.env` file next to this one; see `.env.example`.
+
+name: bookwarm
+
+x-api-environment: &api-environment
+  NODE_ENV: production
+  PORT: '4000'
+  # The service name, resolved by Docker's DNS. Not localhost: that is the container itself.
+  MONGODB_URI: mongodb://mongo:27017/bookwarm
+  # The origin the browser uses. Requests arrive through Nginx on the same origin anyway.
+  CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8080}
+  SAMPLE_VIDEO_URL: ${SAMPLE_VIDEO_URL:-https://www.w3schools.com/html/mov_bbb.mp4}
+  # Nginx is the one proxy in front of the API.
+  TRUST_PROXY: '1'
+  AI_PROVIDER: ${AI_PROVIDER:-gemini}
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-}
+  AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
+  # The testing reset is never available in production.
+  AI_USAGE_RESET: 'false'
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ['--bind_ip_all', '--quiet']
+    volumes:
+      - mongo-data:/data/db
+    networks: [data]
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    stop_grace_period: 30s
+
+  # Adds the sample books and notes that are missing, then exits. Never deletes or
+  # overwrites anything, so it is safe on every start.
+  seed:
+    build: ./server
+    image: bookwarm-api
+    command: ['node', 'src/scripts/seed.js']
+    environment: *api-environment
+    networks: [data]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    build: ./server
+    image: bookwarm-api
+    restart: unless-stopped
+    init: true
+    environment: *api-environment
+    # data: MongoDB. web: Nginx, and outbound internet access for the AI provider.
+    networks: [data, web]
+    depends_on:
+      mongo:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    # The API gives itself 10 seconds to drain requests and close the database.
+    stop_grace_period: 15s
+
+  web:
+    build:
+      context: ./client
+      args:
+        VITE_API_BASE_URL: /api
+    image: bookwarm-web
+    restart: unless-stopped
+    ports:
+      - '${WEB_PORT:-8080}:8080'
+    networks: [web]
+    depends_on:
+      # Started, not healthy: Nginx serves the app even while the API is down, and the
+      # app shows its own errors. Nginx's health says nothing about the API.
+      api:
+        condition: service_started
+
+networks:
+  # MongoDB's network has no route to the outside world.
+  data:
+    internal: true
+  web: {}
+
+volumes:
+  mongo-data:

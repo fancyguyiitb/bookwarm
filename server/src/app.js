@@ -17,8 +17,11 @@ const PREFLIGHT_CACHE_SECONDS = 600;
  * Builds the Express app without opening a port or a database connection. `ai.provider`
  * writes summaries; without one, summaries answer 503 and everything else works.
  */
-export function createApp({ clientOrigin, nodeEnv, ai = {} }) {
+export function createApp({ clientOrigin, nodeEnv, trustProxy = 0, ai = {} }) {
   const app = express();
+  // Behind a reverse proxy, such as Nginx in Docker, req.ip must come from X-Forwarded-For,
+  // or every reader would share the proxy's address and its summary rate limit.
+  app.set('trust proxy', trustProxy);
   const summaries = createSummaryService({
     provider: ai.provider ?? null,
     timeoutMs: ai.timeoutMs,

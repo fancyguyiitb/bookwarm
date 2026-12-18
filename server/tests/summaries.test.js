@@ -508,6 +508,29 @@ describe('without a provider', () => {
 });
 
 describe('the per-address rate limit', () => {
+  it('tells readers apart behind a trusted proxy', async () => {
+    const proxied = createApp({
+      clientOrigin,
+      nodeEnv: 'production',
+      trustProxy: 1,
+      ai: { provider },
+    });
+    const from = (ip) =>
+      request(proxied).post(`/api/books/${EMPTY_BOOK_ID}/summarize`).set('X-Forwarded-For', ip);
+    for (let i = 0; i < 5; i += 1) await from('203.0.113.1');
+    expect((await from('203.0.113.1')).status).toBe(429);
+    expect((await from('203.0.113.2')).status).toBe(422);
+  });
+
+  it('ignores X-Forwarded-For unless a proxy is trusted', async () => {
+    const direct = createApp({ clientOrigin, nodeEnv: 'production', ai: { provider } });
+    const from = (ip) =>
+      request(direct).post(`/api/books/${EMPTY_BOOK_ID}/summarize`).set('X-Forwarded-For', ip);
+    for (let i = 0; i < 5; i += 1) await from(`203.0.113.${i + 10}`);
+    // A forged header cannot buy more requests.
+    expect((await from('203.0.113.99')).status).toBe(429);
+  });
+
   it('refuses a burst of requests', async () => {
     const limited = createApp({ clientOrigin, nodeEnv: 'production', ai: { provider } });
     const statuses = [];

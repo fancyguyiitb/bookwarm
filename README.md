@@ -1,8 +1,10 @@
 # Bookwarm
 
-A reading companion for book clubs. Browse the library, watch a book's video, and pin notes to the moments worth discussing. The video resumes where you left it.
+A reading companion for book clubs. Browse the library, watch a book's video, pin notes to the moments worth discussing, and get an AI summary of them. The video resumes where you left it.
 
-**Status:** the library, video player, saved playback position and timestamped notes are complete (phases 1 to 6). There is one demo reader and no sign-in.
+**Status:** complete through phase 8: the library, video player, saved playback position, timestamped notes, AI summaries, and a Docker setup that runs everything with one command. There is one demo reader and no sign-in.
+
+**Quickest start:** with Docker running, `docker compose up --build`, then open http://localhost:8080. See [Running with Docker](#running-with-docker).
 
 ## Tech stack
 
@@ -16,8 +18,14 @@ A reading companion for book clubs. Browse the library, watch a book's video, an
 | Logging      | Pino                                                            |
 | Testing      | Vitest, Supertest, React Testing Library, mongodb-memory-server |
 | Code quality | ESLint 10, Prettier 3                                           |
+| AI           | Google Gemini, streamed as server-sent events                   |
+| Containers   | Docker, Docker Compose, Nginx                                   |
 
 ## Prerequisites
+
+To run with Docker, only [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine with the Compose plugin, Compose 2.20 or later) is needed. Everything else, including MongoDB, runs in containers.
+
+To run without Docker:
 
 - Node.js 22.13 or later
 - npm 10 or later
@@ -41,18 +49,19 @@ Copy the template, then fill in your values:
 cp server/.env.example server/.env
 ```
 
-| Variable           | Required           | Default                                     | Purpose                                                                              |
-| ------------------ | ------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `NODE_ENV`         | No                 | `production`                                | `development` or `production`                                                        |
-| `PORT`             | No                 | `4000`                                      | Port the API listens on                                                              |
-| `CLIENT_ORIGIN`    | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows                                                       |
-| `MONGODB_URI`      | Yes                | None                                        | MongoDB Atlas connection string                                                      |
-| `SAMPLE_VIDEO_URL` | No                 | A 10-second sample clip                     | MP4 given to newly seeded books                                                      |
-| `AI_PROVIDER`      | No                 | `gemini`                                    | Which LLM writes summaries                                                           |
-| `AI_API_KEY`       | For summaries      | None: summaries are off                     | The provider's API key                                                               |
-| `AI_MODEL`         | No                 | `gemini-3.5-flash-lite`                     | The model to use                                                                     |
-| `AI_TIMEOUT_MS`    | No                 | `30000`                                     | Longest a summary may take                                                           |
-| `AI_USAGE_RESET`   | No                 | `true` in development, otherwise `false`    | Testing aid: allows resetting the daily summary limit. Can't be `true` in production |
+| Variable           | Required           | Default                                     | Purpose                                                                                               |
+| ------------------ | ------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`         | No                 | `production`                                | `development` or `production`                                                                         |
+| `PORT`             | No                 | `4000`                                      | Port the API listens on                                                                               |
+| `CLIENT_ORIGIN`    | Only in production | `http://localhost:5173` (development, test) | The browser origin CORS allows                                                                        |
+| `MONGODB_URI`      | Yes                | None                                        | MongoDB Atlas connection string                                                                       |
+| `SAMPLE_VIDEO_URL` | No                 | A 10-second sample clip                     | MP4 given to newly seeded books                                                                       |
+| `AI_PROVIDER`      | No                 | `gemini`                                    | Which LLM writes summaries                                                                            |
+| `AI_API_KEY`       | For summaries      | None: summaries are off                     | The provider's API key                                                                                |
+| `AI_MODEL`         | No                 | `gemini-3.5-flash-lite`                     | The model to use                                                                                      |
+| `AI_TIMEOUT_MS`    | No                 | `30000`                                     | Longest a summary may take                                                                            |
+| `TRUST_PROXY`      | No                 | `0`                                         | Number of reverse proxies in front of the API, so its rate limit sees real addresses. Docker sets `1` |
+| `AI_USAGE_RESET`   | No                 | `true` in development, otherwise `false`    | Testing aid: allows resetting the daily summary limit. Can't be `true` in production                  |
 
 Include a database name in `MONGODB_URI` (`...mongodb.net/<database>`), otherwise MongoDB uses one called `test`.
 
@@ -119,6 +128,99 @@ curl http://localhost:4000/api/health
 ```
 
 At startup the API connects to MongoDB and creates any missing indexes before it opens the port. If either step fails, it logs the reason and exits with code 1.
+
+## Running with Docker
+
+One command builds and starts the frontend, the API and MongoDB:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080. The first build takes a few minutes. On the first start, the seed step adds the 5 sample books and their notes.
+
+### Services
+
+```text
+browser ──▶ web (Nginx, port 8080) ──/api──▶ api (Node, port 4000) ──▶ mongo (MongoDB, port 27017)
+```
+
+| Service | Image          | What it does                                                        | Port on your computer |
+| ------- | -------------- | ------------------------------------------------------------------- | --------------------- |
+| `web`   | `bookwarm-web` | Nginx serving the built React app, and forwarding `/api` to the API | `8080` (`WEB_PORT`)   |
+| `api`   | `bookwarm-api` | The Express API, in production mode                                 | None                  |
+| `mongo` | `mongo:8.0`    | The database, stored in the `mongo-data` volume                     | None                  |
+| `seed`  | `bookwarm-api` | Runs the seed script once on each start, then exits                 | None                  |
+
+Startup order: `mongo` starts and passes its health check, then `seed` runs to completion, then `api` starts, then `web`. Each long-running service has a health check, shown by `docker compose ps`:
+
+- `mongo`: answers a `ping`.
+- `api`: `/api/health/ready`, which needs MongoDB to answer.
+- `web`: `/healthz`, which only says Nginx is serving. It says nothing about the API, so `web` can be healthy while the API is down. The app then shows its own error messages, and `/api` answers with a JSON 503.
+
+`mongo`, `api` and `web` restart automatically unless you stop them. `seed` never restarts.
+
+### Networking
+
+The browser only talks to `web`, at http://localhost:8080. It can't resolve Docker's service names, so the frontend is built to call the relative path `/api`, never `localhost:4000`. Nginx forwards `/api` to `http://api:4000` inside Docker, so there is no CORS and no API address to configure.
+
+Containers find each other by service name on two private networks:
+
+- `data`: `api`, `seed` and `mongo`. It is internal, so MongoDB has no route to the internet.
+- `web`: `web` and `api`. This also gives the API its outbound access to the AI provider.
+
+Inside Docker, the API connects to `mongodb://mongo:27017/bookwarm`. `localhost` would mean the API's own container. Only port 8080 is published; the API and MongoDB can't be reached from your computer or the network. Use `docker compose exec` to get inside them.
+
+### Configuration
+
+Docker doesn't use `server/.env`, which holds the settings for running without Docker, such as your Atlas connection string. The containers use their own MongoDB and production settings, set in `docker-compose.yml`.
+
+Optional settings go in a `.env` file next to `docker-compose.yml`. Docker Compose reads it automatically, and git ignores it:
+
+```bash
+cp .env.example .env
+```
+
+| Variable        | Default                 | Purpose                                                             |
+| --------------- | ----------------------- | ------------------------------------------------------------------- |
+| `AI_API_KEY`    | None: summaries are off | Gemini API key                                                      |
+| `AI_MODEL`      | `gemini-3.5-flash-lite` | Gemini model                                                        |
+| `WEB_PORT`      | `8080`                  | Port on your computer for the app                                   |
+| `CLIENT_ORIGIN` | `http://localhost:8080` | The address you open the app at. Change it together with `WEB_PORT` |
+
+**The AI key.** Put it in the root `.env` and nowhere else. It is passed to the `api` container when it starts, and is never built into an image or sent to the browser. You can also pass it for one run without a file: `AI_API_KEY=... docker compose up`. Anyone who can run `docker inspect` on your computer can read a container's environment, so for a shared server use your platform's secret store.
+
+The testing reset for the daily summary limit is always off in Docker, because the API runs in production mode.
+
+### Commands
+
+| Command                                      | What it does                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `docker compose up --build`                  | Builds the images if anything changed, and starts everything                                         |
+| `docker compose up -d`                       | Starts everything in the background                                                                  |
+| `docker compose ps`                          | Shows each service and its health                                                                    |
+| `docker compose logs -f`                     | Follows the logs of every service. Add a name, such as `api`, for one                                |
+| `docker compose restart api`                 | Restarts one service                                                                                 |
+| `docker compose build --no-cache`            | Rebuilds the images from scratch                                                                     |
+| `docker compose run --rm seed`               | Runs the seed script again                                                                           |
+| `docker compose exec mongo mongosh bookwarm` | Opens a MongoDB shell                                                                                |
+| `docker compose down`                        | Stops and removes the containers and networks. **Your data is kept**                                 |
+| `docker compose down -v`                     | **Also deletes the `mongo-data` volume: every book, note, saved position and summary count is lost** |
+
+### Data
+
+MongoDB stores its data in the named volume `bookwarm_mongo-data`. It survives `docker compose stop`, `restart`, `down`, rebuilding images and restarting your computer. Only `docker compose down -v` or `docker volume rm bookwarm_mongo-data` deletes it.
+
+The seed step runs on every `docker compose up`. It is safe: it inserts only the sample books and notes that are missing, by fixed IDs, and never deletes or changes anything. Running it again inserts nothing, and your own notes and positions are untouched. To start over from the samples alone, run `docker compose down -v`, then `docker compose up`.
+
+### Images
+
+| Image          | Base                                   | Contents                                                                     |
+| -------------- | -------------------------------------- | ---------------------------------------------------------------------------- |
+| `bookwarm-web` | `nginxinc/nginx-unprivileged` (Alpine) | The built app and the Nginx configuration. No Node, no source                |
+| `bookwarm-api` | `node:22-alpine`                       | Production dependencies and `server/src` only. No tests, `.env`, npm or yarn |
+
+Both are built in two stages, so build tools never reach the final image, and both run as a non-root user. The API runs `node` directly as its main process, behind Docker's `init`, so `docker compose stop` sends it SIGTERM. It then finishes open requests and closes the database within 10 seconds. `.dockerignore` files keep `.env` files, `node_modules`, tests and build output out of the build.
 
 ## Scripts
 
@@ -447,6 +549,7 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 
 ## Before deploying to production
 
+- [ ] With Docker on a server: put HTTPS in front of `web`, set `CLIENT_ORIGIN` to the public address, and use a managed MongoDB, or turn on authentication if MongoDB is ever reachable from outside its network.
 - [ ] Restrict the MongoDB Atlas IP access list to the API host. Remove `0.0.0.0/0`, which allows connections from anywhere.
 - [ ] Set `NODE_ENV=production`, `CLIENT_ORIGIN` and `MONGODB_URI` on the host.
 - [ ] Set `VITE_API_BASE_URL` when building the frontend, unless it shares a host with the API.
@@ -461,7 +564,7 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 ## Project structure
 
 ```text
-├── client/              React application
+├── client/              React application. Dockerfile and nginx.conf build and serve it
 │   ├── src/
 │   │   ├── pages/       Library, book and error pages
 │   │   ├── components/  Grouped into books, video, notes, summary, layout and ui
@@ -470,7 +573,7 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 │   │   ├── context/     Short messages (toasts)
 │   │   └── utils/       Playback session, event stream parsing, drafts and error texts
 │   └── tests/
-├── server/              Express API
+├── server/              Express API. Dockerfile builds it
 │   ├── src/
 │   │   ├── app.js       Builds the Express app
 │   │   ├── server.js    Startup and graceful shutdown
@@ -486,6 +589,8 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 │   │   ├── scripts/     Seed command
 │   │   └── utils/       Logger, error class and event stream writer
 │   └── tests/
+├── docker-compose.yml   The whole app in containers
+├── .env.example         Optional settings for Docker Compose
 ├── postman/             Postman collection for the API
 ├── ai-logs/             Records of AI assistance
 ├── eslint.config.js     Lint rules for both applications
@@ -605,9 +710,17 @@ A refund is the reverse operation, `{ date, count: { $gt: 0 } }` with `$inc: -1`
 - The daily limit is shared by everyone using the app, since there are no accounts.
 - A summary that the reader stops, or that is interrupted by an API restart, still counts towards the day's 10.
 - Summaries are not stored. Leaving the page discards them.
+- MongoDB in Docker runs without authentication. It is only reachable from the API and seed containers, on a network with no outside access, but it needs authentication before it is exposed anywhere.
+- The Docker setup serves plain HTTP. HTTPS is left to whatever runs in front of it.
 - The per-address rate limit is kept in memory, so each API instance counts separately. The daily limit is unaffected.
 
 ## Troubleshooting
+
+- **`docker compose up` fails with "cannot connect to the Docker daemon"** or a pipe error on Windows: start Docker Desktop and wait until it says it is running.
+- **Port 8080 is already in use:** set `WEB_PORT` and `CLIENT_ORIGIN` in the root `.env`, for example `9090` and `http://localhost:9090`.
+- **The page loads but nothing else does, or `/api` answers `API_UNAVAILABLE`:** the API isn't ready. Check `docker compose ps` and `docker compose logs api`. It waits for MongoDB and the seed step first.
+- **Summaries say they aren't available in Docker:** the root `.env` has no `AI_API_KEY`. `server/.env` is not used by Docker. Recreate the API after adding it: `docker compose up -d api`.
+- **Changes to the code don't appear:** the containers run built images. Use `docker compose up --build`.
 
 - **"Vitest failed to find the current suite" on Windows:** the terminal opened with a lowercase drive letter (`c:\`). Change to the same folder with an uppercase `C:\` and run the tests again.
 - **Port 5173 is already in use:** Vite stops instead of choosing another port, because CORS allows only `CLIENT_ORIGIN`. Stop the other process, or change both the port in `client/vite.config.js` and `CLIENT_ORIGIN`.

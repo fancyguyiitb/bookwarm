@@ -24,6 +24,8 @@ export function parseEnv(source) {
   const clientOrigin = source.CLIENT_ORIGIN || (isProduction ? undefined : DEV_CLIENT_ORIGIN);
   const mongoUri = source.MONGODB_URI;
   const sampleVideoUrl = source.SAMPLE_VIDEO_URL || DEFAULT_SAMPLE_VIDEO_URL;
+  // How many proxies in front of the API to trust for the client's address. 0 means none.
+  const trustProxy = Number(source.TRUST_PROXY || 0);
   const aiProvider = source.AI_PROVIDER || 'gemini';
   const aiApiKey = source.AI_API_KEY?.trim() || null;
   const aiModel = source.AI_MODEL?.trim() || DEFAULT_AI_MODELS[aiProvider];
@@ -54,6 +56,9 @@ export function parseEnv(source) {
     problems.push('SAMPLE_VIDEO_URL must be an http or https URL');
   }
 
+  if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) {
+    problems.push('TRUST_PROXY must be the number of proxies in front of the API, from 0 to 10');
+  }
   if (!AI_PROVIDERS.includes(aiProvider)) {
     problems.push(`AI_PROVIDER must be one of: ${AI_PROVIDERS.join(', ')}`);
   }
@@ -81,7 +86,7 @@ export function parseEnv(source) {
     timeoutMs: aiTimeoutMs,
     usageReset: aiUsageReset,
   });
-  return Object.freeze({ nodeEnv, port, clientOrigin, mongoUri, sampleVideoUrl, ai });
+  return Object.freeze({ nodeEnv, port, clientOrigin, mongoUri, sampleVideoUrl, trustProxy, ai });
 }
 
 /**

@@ -1,0 +1,10 @@
+# Only package files and src/ belong in the image. Secrets must never be copied in.
+.env
+.env.*
+node_modules
+tests
+coverage
+vitest.config.js
+Dockerfile
+.dockerignore
+*.log

@@ -26,6 +26,7 @@ describe('parseEnv', () => {
         timeoutMs: 30_000,
         usageReset: true,
       },
+      trustProxy: 0,
     });
   });
 
@@ -62,6 +63,12 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...production, NODE_ENV: '', AI_USAGE_RESET: 'true' })).toThrow(
       'AI_USAGE_RESET',
     );
+  });
+
+  it('reads how many proxies to trust', () => {
+    expect(parseEnv({ ...production, TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    expect(() => parseEnv({ ...production, TRUST_PROXY: 'true' })).toThrow('TRUST_PROXY');
+    expect(() => parseEnv({ ...production, TRUST_PROXY: '-1' })).toThrow('TRUST_PROXY');
   });
 
   it('rejects an AI_USAGE_RESET that is not true or false', () => {

@@ -10,6 +10,9 @@ const DEFAULT_SAMPLE_VIDEO_URL = 'https://www.w3schools.com/html/mov_bbb.mp4';
 const DEFAULT_AI_MODELS = { gemini: 'gemini-3.5-flash-lite' };
 const AI_PROVIDERS = Object.keys(DEFAULT_AI_MODELS);
 const DEFAULT_AI_TIMEOUT_MS = 30_000;
+// The browser gives up on a summary after 60 seconds (client/src/services/summaries.js). A
+// server limit past that would let the reader leave first, and a timeout would then count.
+const MAX_AI_TIMEOUT_MS = 50_000;
 
 function isOrigin(value) {
   return URL.canParse(value) && new URL(value).origin === value;
@@ -70,8 +73,10 @@ export function parseEnv(source) {
   } else if (aiUsageReset && isProduction) {
     problems.push('AI_USAGE_RESET cannot be enabled in production');
   }
-  if (!Number.isInteger(aiTimeoutMs) || aiTimeoutMs < 1000 || aiTimeoutMs > 120_000) {
-    problems.push('AI_TIMEOUT_MS must be a whole number of milliseconds from 1000 to 120000');
+  if (!Number.isInteger(aiTimeoutMs) || aiTimeoutMs < 1000 || aiTimeoutMs > MAX_AI_TIMEOUT_MS) {
+    problems.push(
+      `AI_TIMEOUT_MS must be a whole number of milliseconds from 1000 to ${MAX_AI_TIMEOUT_MS}`,
+    );
   }
 
   if (problems.length > 0) {

@@ -81,6 +81,8 @@ describe('parseEnv', () => {
     ['AI_PROVIDER', 'openai'],
     ['AI_MODEL', 'models/../x?key=1'],
     ['AI_TIMEOUT_MS', '500'],
+    // Past the browser's own 60-second limit for a summary.
+    ['AI_TIMEOUT_MS', '60000'],
     ['AI_TIMEOUT_MS', 'soon'],
   ])('rejects an invalid %s', (name, value) => {
     expect(() => parseEnv({ ...production, [name]: value })).toThrow(name);

@@ -1,10 +1,10 @@
-import { useCallback } from 'react';
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import BookGrid, { BookGridSkeleton } from '../components/books/BookGrid.jsx';
 import CategoryFilter from '../components/books/CategoryFilter.jsx';
 import Message from '../components/ui/Message.jsx';
 import { useResource } from '../hooks/use-resource.js';
-import { fetchBooks } from '../services/books.js';
+import { getAllBooks, peekAllBooks } from '../services/books.js';
 import { describeError } from '../utils/error-message.js';
 
 const CATEGORIES = ['Fiction', 'Nonfiction'];
@@ -15,8 +15,15 @@ export default function LibraryPage() {
   const requested = searchParams.get('category');
   const category = CATEGORIES.includes(requested) ? requested : undefined;
 
-  const load = useCallback((signal) => fetchBooks({ category, signal }), [category]);
-  const { status, data: books, error, retry } = useResource(load);
+  // Loaded once; switching category filters in memory without another request.
+  const resource = useResource(getAllBooks);
+  const allBooks = resource.data ?? peekAllBooks();
+  const status = allBooks ? 'ready' : resource.status;
+  const { error, retry } = resource;
+  const books = useMemo(
+    () => allBooks?.filter((book) => !category || book.category === category),
+    [allBooks, category],
+  );
 
   return (
     <>

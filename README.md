@@ -137,10 +137,10 @@ Each application also runs on its own. In `client`, use `npm run dev`, `npm run 
 
 ## Pages
 
-| Path         | Page                                                                  |
-| ------------ | --------------------------------------------------------------------- |
-| `/`          | The library. `?category=Fiction` or `?category=Nonfiction` filters it |
-| `/books/:id` | One book, with its video and notes                                    |
+| Path         | Page                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------ |
+| `/`          | The library. `?category=Fiction` or `?category=Nonfiction` filters it in the browser |
+| `/books/:id` | One book, with its video and notes                                                   |
 
 Any other path shows a "not found" page.
 
@@ -426,6 +426,22 @@ The first run downloads a MongoDB binary of about 900 MB, which is then cached.
 - **Seeding uses fixed IDs:** a seeded book is recognised even after its title or author has been edited.
 - **Private data stays out of the logs:** request bodies, headers and query strings are not logged, and credentials are removed from connection strings.
 - **Playback logic lives outside React:** `client/src/utils/playback-session.js` restores and saves the position of one video element. The position changes many times a second, so only the components that show it render again.
+
+### Filtering the library in the browser
+
+The library loads the whole book list once per visit, keeps it in memory, and filters it in the browser when a category is chosen. Coming back from a book reuses the same list, without a loading state.
+
+This changes the first version, which asked the server for each category (`GET /api/books?category=Fiction`), so every click on a filter cost a network round trip. I caught this while testing the app, and changed it for these reasons:
+
+- **Five books do not need a server round trip.** The whole catalogue is a few kilobytes. Filtering it in the browser is instant, while each request took tens of milliseconds, or seconds on a slow connection.
+- **One request serves every filter.** The first load already contains every book, so asking again for a subset of it adds load to the API and the database without adding information.
+- **The list rarely changes.** Books come from the seed script, and the app has no way to edit them. Keeping the list until the page is reloaded is unlikely to show anything out of date.
+
+The trade-offs are deliberate:
+
+- A book added while the app is open appears after a page reload.
+- A failed load is not remembered, so trying again makes a new request.
+- This only suits a small catalogue. Once there are too many books to load at once, filtering and pagination should move back to the server. The API still supports `?category=`, so that change only affects the frontend.
 
 ### Saving the playback position
 

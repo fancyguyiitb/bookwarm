@@ -4,7 +4,7 @@ import { useCurrentSecond } from '../../hooks/use-video-property.js';
 import { describeError } from '../../utils/error-message.js';
 import { formatTime } from '../../utils/format-time.js';
 import Button from '../ui/Button.jsx';
-import { checkContent } from './note-content.js';
+import { checkContent, isTooLong } from './note-content.js';
 import NoteEditor from './NoteEditor.jsx';
 
 /** Shows where the note will be pinned. Separate, so that only this follows the video. */
@@ -59,7 +59,7 @@ export default function NoteForm({ video, onCreate }) {
         <p className="text-sm text-faded">
           Pins to <PinTime video={video} />
         </p>
-        <Button type="submit" disabled={saving}>
+        <Button type="submit" disabled={saving || isTooLong(content)}>
           {saving ? 'Saving…' : 'Save note'}
         </Button>
       </div>

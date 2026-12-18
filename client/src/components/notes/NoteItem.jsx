@@ -4,7 +4,7 @@ import { useToast } from '../../context/toast-context.js';
 import { describeError } from '../../utils/error-message.js';
 import { formatTime } from '../../utils/format-time.js';
 import Button from '../ui/Button.jsx';
-import { checkContent } from './note-content.js';
+import { checkContent, isTooLong } from './note-content.js';
 import NoteEditor from './NoteEditor.jsx';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
@@ -94,7 +94,7 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
             onChange={(event) => setDraft(event.target.value)}
           />
           <div className="mt-2 flex gap-2">
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || isTooLong(draft)}>
               {busy ? 'Saving…' : 'Save changes'}
             </Button>
             <Button variant="quiet" disabled={busy} onClick={() => close(editButton)}>

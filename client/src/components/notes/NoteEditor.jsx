@@ -1,11 +1,13 @@
-import { NOTE_MAX_LENGTH } from './note-content.js';
+import { NOTE_MAX_LENGTH, countCharacters } from './note-content.js';
 
-const COUNTER_FROM = NOTE_MAX_LENGTH - 200;
+/** The counter turns red when this many characters or fewer are left. */
+const WARN_WHEN_LEFT = 50;
 
-/** The text box shared by new and existing notes, with a counter near the limit. */
+/** The text box shared by new and existing notes, with a character counter below it. */
 export default function NoteEditor({ id, label, value, ...props }) {
-  const { length } = value.trim();
-  const tooLong = length > NOTE_MAX_LENGTH;
+  const length = countCharacters(value);
+  const left = NOTE_MAX_LENGTH - length;
+  const tooLong = left < 0;
 
   return (
     <>
@@ -17,17 +19,17 @@ export default function NoteEditor({ id, label, value, ...props }) {
         rows={3}
         value={value}
         aria-invalid={tooLong || undefined}
-        aria-describedby={`${id}-hint`}
-        className="block w-full resize-y rounded-lg border border-faded/60 bg-sheet p-3 font-serif leading-relaxed placeholder:text-faded read-only:opacity-60"
+        aria-describedby={`${id}-count`}
+        className={`block w-full resize-y rounded-lg border bg-sheet p-3 font-serif leading-relaxed placeholder:text-faded read-only:opacity-60 ${tooLong ? 'border-danger' : 'border-faded/60'}`}
         {...props}
       />
-      <div id={`${id}-hint`}>
-        {length > COUNTER_FROM && (
-          <p className={`mt-1 text-sm ${tooLong ? 'font-semibold text-danger' : 'text-faded'}`}>
-            {length.toLocaleString('en')} of {NOTE_MAX_LENGTH.toLocaleString('en')} characters
-          </p>
-        )}
-      </div>
+      <p
+        id={`${id}-count`}
+        className={`mt-1 text-right text-sm tabular-nums ${left <= WARN_WHEN_LEFT ? 'text-danger' : 'text-faded'} ${tooLong ? 'font-semibold' : ''}`}
+      >
+        {`${length}/${NOTE_MAX_LENGTH} characters`}
+        {tooLong && `. Remove ${-left} to save.`}
+      </p>
     </>
   );
 }

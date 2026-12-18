@@ -117,7 +117,6 @@ describe('creating', () => {
   it.each([
     ['', 'Write something before saving.'],
     ['   ', 'Write something before saving.'],
-    ['a'.repeat(2001), 'Notes can be up to 2,000 characters. Shorten this one to save it.'],
   ])('explains why %j cannot be saved, and keeps it', async (text, message) => {
     const api = await openBook();
     await userEvent.click(input());
@@ -130,15 +129,46 @@ describe('creating', () => {
     expect(api.requests.some(({ method }) => method === 'POST')).toBe(false);
   });
 
-  it('accepts exactly 2,000 characters, and shows a counter near the limit', async () => {
+  it('counts characters as you type, ignoring spaces at the ends', async () => {
+    await openBook();
+    const counter = screen.getByText('0/2000 characters');
+    expect(counter).not.toHaveClass('text-danger');
+
+    await userEvent.type(input(), '  Hello ');
+    expect(counter).toHaveTextContent('5/2000 characters');
+  });
+
+  it('turns the counter red when 50 characters are left, and accepts exactly 2,000', async () => {
     await openBook();
     await userEvent.click(input());
-    await userEvent.paste('a'.repeat(2000));
-    expect(screen.getByText('2,000 of 2,000 characters')).toBeInTheDocument();
+    await userEvent.paste('a'.repeat(1949));
+    expect(screen.getByText('1949/2000 characters')).not.toHaveClass('text-danger');
+
+    await userEvent.type(input(), 'a');
+    expect(screen.getByText('1950/2000 characters')).toHaveClass('text-danger');
+
+    await userEvent.paste('a'.repeat(50));
+    expect(screen.getByText('2000/2000 characters')).toHaveClass('text-danger');
+    expect(button('Save note')).toBeEnabled();
 
     await click('Save note');
-
     expect(await screen.findByText('Note saved at 00:00')).toBeInTheDocument();
+  });
+
+  it('disables saving past 2,000 characters, and enables it again once shortened', async () => {
+    const api = await openBook();
+    await userEvent.click(input());
+    await userEvent.paste('a'.repeat(2003));
+
+    expect(screen.getByText('2003/2000 characters. Remove 3 to save.')).toHaveClass('text-danger');
+    expect(input()).toHaveAttribute('aria-invalid', 'true');
+    expect(button('Save note')).toBeDisabled();
+    await userEvent.click(button('Save note'));
+    expect(api.requests.some(({ method }) => method === 'POST')).toBe(false);
+
+    await userEvent.type(input(), '{Backspace}{Backspace}{Backspace}');
+    expect(screen.getByText('2000/2000 characters')).toBeInTheDocument();
+    expect(button('Save note')).toBeEnabled();
   });
 
   it('lets an error message be dismissed', async () => {
@@ -185,6 +215,16 @@ describe('editing', () => {
 
     expect(await screen.findByText(/^Changes not saved\./)).toBeInTheDocument();
     expect(editor()).toHaveValue('An early thought, extended');
+  });
+
+  it('disables saving changes past 2,000 characters', async () => {
+    await openBook();
+    await click('Edit note at 00:12');
+    expect(screen.getByText('16/2000 characters')).toBeInTheDocument();
+
+    await userEvent.paste('a'.repeat(1990));
+    expect(screen.getByText('2006/2000 characters. Remove 6 to save.')).toHaveClass('text-danger');
+    expect(button('Save changes')).toBeDisabled();
   });
 
   it('can be cancelled', async () => {

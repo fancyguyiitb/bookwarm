@@ -1,10 +1,11 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Link, useParams } from 'react-router';
 import BookWorkspace from '../components/books/BookWorkspace.jsx';
 import Message from '../components/ui/Message.jsx';
 import Skeleton from '../components/ui/Skeleton.jsx';
 import { useResource } from '../hooks/use-resource.js';
 import { fetchBook } from '../services/books.js';
+import { useToast } from '../context/toast-context.js';
 import { describeError } from '../utils/error-message.js';
 
 function BookSkeleton() {
@@ -27,6 +28,15 @@ export default function BookPage() {
   const { status, data: book, error, retry } = useResource(load);
   // A malformed ID gets a 400 and an unknown one a 404. To a reader they are the same.
   const isMissing = error?.status === 400 || error?.status === 404;
+  const showToast = useToast();
+
+  useEffect(() => {
+    if (!error) return;
+    showToast(
+      isMissing ? 'That book doesn’t exist.' : `The book didn’t load. ${describeError(error)}`,
+      'error',
+    );
+  }, [error, isMissing, showToast]);
 
   return (
     <>

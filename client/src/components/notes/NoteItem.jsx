@@ -4,7 +4,7 @@ import { useToast } from '../../context/toast-context.js';
 import { describeError } from '../../utils/error-message.js';
 import { formatTime } from '../../utils/format-time.js';
 import Button from '../ui/Button.jsx';
-import { isValidContent } from './note-content.js';
+import { checkContent } from './note-content.js';
 import NoteEditor from './NoteEditor.jsx';
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
@@ -18,7 +18,6 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
   const [mode, setMode] = useState('view'); // 'view', 'edit' or 'delete'
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
   const editButton = useRef(null);
   const deleteButton = useRef(null);
   const showToast = useToast();
@@ -26,7 +25,6 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
 
   function open(nextMode) {
     setDraft(note.content);
-    setError(null);
     setMode(nextMode);
   }
 
@@ -38,19 +36,23 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
 
   async function handleSave(event) {
     event.preventDefault();
-    if (busy || !isValidContent(draft)) return;
+    if (busy) return;
+    const problem = checkContent(draft);
+    if (problem) {
+      showToast(problem, 'error');
+      return;
+    }
     if (draft.trim() === note.content) {
       close(editButton);
       return;
     }
     setBusy(true);
-    setError(null);
     try {
       await onUpdate(note._id, draft.trim());
       showToast('Note updated');
       close(editButton);
     } catch (failure) {
-      setError(`Your changes weren’t saved. ${describeError(failure)}`);
+      showToast(`Changes not saved. ${describeError(failure)}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -58,13 +60,12 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
 
   async function handleDelete() {
     setBusy(true);
-    setError(null);
     try {
       // Removes this component from the page, so there is nothing to reset afterwards.
       await onDelete(note._id);
       showToast('Note deleted');
     } catch (failure) {
-      setError(`The note wasn’t deleted. ${describeError(failure)}`);
+      showToast(`Note not deleted. ${describeError(failure)}`, 'error');
       setBusy(false);
     }
   }
@@ -89,12 +90,11 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
             label="Note"
             autoFocus
             value={draft}
-            error={error}
             readOnly={busy}
             onChange={(event) => setDraft(event.target.value)}
           />
           <div className="mt-2 flex gap-2">
-            <Button type="submit" disabled={busy || !isValidContent(draft)}>
+            <Button type="submit" disabled={busy}>
               {busy ? 'Saving…' : 'Save changes'}
             </Button>
             <Button variant="quiet" disabled={busy} onClick={() => close(editButton)}>
@@ -134,11 +134,6 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
           ) : (
             <div role="group" aria-label="Confirm deletion" className="mt-3">
               <p className="text-sm font-medium">Delete this note? This can’t be undone.</p>
-              {error && (
-                <p role="alert" className="mt-2 text-sm font-medium text-danger">
-                  {error}
-                </p>
-              )}
               <div className="mt-2 flex gap-2">
                 <Button variant="danger" disabled={busy} onClick={handleDelete}>
                   {busy ? 'Deleting…' : 'Delete note'}

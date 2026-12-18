@@ -66,6 +66,11 @@ it('explains a failure without server details, and does not keep it', async () =
   renderApp();
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The books didn’t load');
+  expect(
+    await screen.findByText(
+      'The books didn’t load. Something went wrong on our side. Try again in a moment.',
+    ),
+  ).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent('internal detail');
 
   recover();
@@ -110,6 +115,7 @@ it('explains a book that does not exist', async () => {
   renderApp('/books/nope');
 
   expect(await screen.findByText('Book not found')).toBeInTheDocument();
+  expect(await screen.findByText('That book doesn’t exist.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Back to the library' })).toBeInTheDocument();
 });
 
@@ -120,6 +126,9 @@ it('can try again when a book fails to load', async () => {
   );
   renderApp('/books/665000000000000000000001');
   expect(await screen.findByRole('alert')).toHaveTextContent('The server can’t be reached');
+  expect(
+    await screen.findByText(/^The book didn’t load\. The server can’t be reached/),
+  ).toBeInTheDocument();
 
   recover();
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));

@@ -49,6 +49,9 @@ describe('the list', () => {
     const recover = api.intercept('GET', '/notes', () => fail(500));
     renderApp(bookPath);
     expect(await screen.findByText('Saved notes didn’t load.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Saved notes didn’t load\. Something went wrong/),
+    ).toBeInTheDocument();
 
     await userEvent.type(input(), 'Added meanwhile');
     await click('Save note');
@@ -95,7 +98,12 @@ describe('creating', () => {
 
     await click('Save note');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The note wasn’t saved.');
+    expect(
+      await screen.findByText(
+        'Note not saved. Something went wrong on our side. Try again in a moment.',
+      ),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('internal detail');
     expect(input()).toHaveValue('Do not lose me');
     expect(items()).toHaveLength(2);
 
@@ -103,22 +111,44 @@ describe('creating', () => {
     await click('Save note');
     expect(await screen.findByText('Do not lose me', { selector: 'p' })).toBeInTheDocument();
     expect(input()).toHaveValue('');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Note not saved/)).not.toBeInTheDocument();
   });
 
-  it('allows 1 to 2,000 characters', async () => {
-    await openBook();
-    expect(button('Save note')).toBeDisabled();
-    await userEvent.type(input(), '   ');
-    expect(button('Save note')).toBeDisabled();
+  it.each([
+    ['', 'Write something before saving.'],
+    ['   ', 'Write something before saving.'],
+    ['a'.repeat(2001), 'Notes can be up to 2,000 characters. Shorten this one to save it.'],
+  ])('explains why %j cannot be saved, and keeps it', async (text, message) => {
+    const api = await openBook();
+    await userEvent.click(input());
+    if (text) await userEvent.paste(text);
 
-    await userEvent.clear(input());
+    await click('Save note');
+
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(input()).toHaveValue(text);
+    expect(api.requests.some(({ method }) => method === 'POST')).toBe(false);
+  });
+
+  it('accepts exactly 2,000 characters, and shows a counter near the limit', async () => {
+    await openBook();
     await userEvent.click(input());
     await userEvent.paste('a'.repeat(2000));
-    expect(button('Save note')).toBeEnabled();
-    await userEvent.paste('a');
-    expect(button('Save note')).toBeDisabled();
-    expect(screen.getByText('2,001 of 2,000 characters')).toBeInTheDocument();
+    expect(screen.getByText('2,000 of 2,000 characters')).toBeInTheDocument();
+
+    await click('Save note');
+
+    expect(await screen.findByText('Note saved at 00:00')).toBeInTheDocument();
+  });
+
+  it('lets an error message be dismissed', async () => {
+    await openBook();
+    await click('Save note');
+    expect(screen.getByText('Write something before saving.')).toBeInTheDocument();
+
+    await click('Dismiss');
+
+    expect(screen.queryByText('Write something before saving.')).not.toBeInTheDocument();
   });
 });
 
@@ -153,7 +183,7 @@ describe('editing', () => {
 
     await click('Save changes');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your changes weren’t saved.');
+    expect(await screen.findByText(/^Changes not saved\./)).toBeInTheDocument();
     expect(editor()).toHaveValue('An early thought, extended');
   });
 
@@ -166,6 +196,35 @@ describe('editing', () => {
 
     expect(screen.getByText('An early thought')).toBeInTheDocument();
     expect(api.requests.some(({ path }) => path === '/notes/a')).toBe(false);
+  });
+
+  it('refuses empty content, and explains why', async () => {
+    const api = await openBook();
+    await click('Edit note at 00:12');
+    await userEvent.clear(editor());
+
+    await click('Save changes');
+
+    expect(screen.getByText('Write something before saving.')).toBeInTheDocument();
+    expect(editor()).toHaveValue('');
+    expect(api.requests.some(({ method }) => method === 'PUT')).toBe(false);
+  });
+
+  it('explains that a note was deleted elsewhere', async () => {
+    const api = await openBook();
+    api.intercept('PUT', '/notes/a', () => ({
+      ok: false,
+      status: 404,
+      json: async () => ({ error: { code: 'NOTE_NOT_FOUND', message: 'Note not found' } }),
+    }));
+    await click('Edit note at 00:12');
+    await userEvent.type(editor(), '!');
+
+    await click('Save changes');
+
+    expect(
+      await screen.findByText('Changes not saved. This note no longer exists.'),
+    ).toBeInTheDocument();
   });
 });
 
@@ -203,7 +262,7 @@ describe('deleting', () => {
 
     await click('Delete note');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The note wasn’t deleted.');
+    expect(await screen.findByText(/^Note not deleted\./)).toBeInTheDocument();
     expect(screen.getByText('An early thought')).toBeInTheDocument();
     expect(button('Delete note')).toBeEnabled();
   });

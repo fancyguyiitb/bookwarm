@@ -82,6 +82,7 @@ describe('controls', () => {
     failVideo(code);
 
     expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByText('The video can’t be played.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
   });
 
@@ -143,7 +144,7 @@ describe('restoring', () => {
     await advance();
     loadMetadata();
 
-    expect(screen.getByText(/Your saved place didn’t load/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Your saved place didn’t load/)).toHaveLength(2);
     click('Play');
     playTo(8);
     await advance(5_000);
@@ -222,7 +223,9 @@ describe('saving', () => {
     playTo(5);
     await advance(5_000);
 
-    expect(screen.getByText(/Your place isn’t being saved/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Your place in the video isn’t being saved. Retrying.'),
+    ).toBeInTheDocument();
     expect(getVideo().paused).toBe(false);
 
     recover();

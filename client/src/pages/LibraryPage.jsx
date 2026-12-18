@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import BookGrid, { BookGridSkeleton } from '../components/books/BookGrid.jsx';
 import CategoryFilter from '../components/books/CategoryFilter.jsx';
 import Message from '../components/ui/Message.jsx';
 import { useResource } from '../hooks/use-resource.js';
 import { getAllBooks, peekAllBooks } from '../services/books.js';
+import { useToast } from '../context/toast-context.js';
 import { describeError } from '../utils/error-message.js';
 
 const CATEGORIES = ['Fiction', 'Nonfiction'];
@@ -20,6 +21,11 @@ export default function LibraryPage() {
   const allBooks = resource.data ?? peekAllBooks();
   const status = allBooks ? 'ready' : resource.status;
   const { error, retry } = resource;
+  const showToast = useToast();
+
+  useEffect(() => {
+    if (error) showToast(`The books didn’t load. ${describeError(error)}`, 'error');
+  }, [error, showToast]);
   const books = useMemo(
     () => allBooks?.filter((book) => !category || book.category === category),
     [allBooks, category],

@@ -23,7 +23,10 @@ export default function BookWorkspace({ book }) {
 
   function goToNote(seconds) {
     if (video && seconds > (getDuration(video) ?? Infinity)) {
-      showToast(`The video ends before ${formatTime(seconds)}, so this is its last moment`);
+      showToast(
+        `The video ends before ${formatTime(seconds)}, so this goes to its last moment.`,
+        'error',
+      );
     }
     seekTo(seconds);
     // On a phone the video may be scrolled out of view.

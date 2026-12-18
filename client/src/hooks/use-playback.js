@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '../context/toast-context.js';
 import { fetchProgress, saveProgress } from '../services/progress.js';
 import { createPlaybackSession } from '../utils/playback-session.js';
 
@@ -12,6 +13,7 @@ export function usePlayback(bookId) {
   const [restore, setRestore] = useState({ status: 'loading' });
   const [saveFailed, setSaveFailed] = useState(false);
   const sessionRef = useRef(null);
+  const showToast = useToast();
 
   useEffect(() => {
     if (!video) return undefined;
@@ -22,7 +24,11 @@ export function usePlayback(bookId) {
         setRestore((current) =>
           current.status === 'failed' ? current : { status: 'done', resumedAt },
         ),
-      onSaveFailedChange: setSaveFailed,
+      onSaveFailedChange: (failed) => {
+        setSaveFailed(failed);
+        // Once per outage, not on every retry.
+        if (failed) showToast('Your place in the video isn’t being saved. Retrying.', 'error');
+      },
     });
     sessionRef.current = session;
 
@@ -33,6 +39,7 @@ export function usePlayback(bookId) {
       () => {
         if (controller.signal.aborted) return;
         setRestore({ status: 'failed' });
+        showToast('Your saved place didn’t load, so the video starts from the beginning.', 'error');
         session.restore();
       },
     );
@@ -42,7 +49,7 @@ export function usePlayback(bookId) {
       session.dispose();
       sessionRef.current = null;
     };
-  }, [video, bookId]);
+  }, [video, bookId, showToast]);
 
   const seekTo = useCallback((seconds) => sessionRef.current?.seekTo(seconds), []);
   const reload = useCallback(() => sessionRef.current?.reload(), []);

@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { useToast } from '../../context/toast-context.js';
 import { useCurrentSecond, useVideoProperty } from '../../hooks/use-video-property.js';
 import { formatTime } from '../../utils/format-time.js';
 import {
@@ -74,6 +75,11 @@ export default function VideoPlayer({ src, title, playback }) {
   const duration = useVideoProperty(video, LOAD_EVENTS, getDuration, undefined);
   const errorCode = useVideoProperty(video, LOAD_EVENTS, readErrorCode, undefined);
   const volume = useVideoProperty(video, VOLUME_EVENTS, readVolume, 1);
+  const showToast = useToast();
+
+  useEffect(() => {
+    if (errorCode) showToast('The video can’t be played.', 'error');
+  }, [errorCode, showToast]);
 
   let busyText;
   if (!loaded) busyText = 'Loading video…';

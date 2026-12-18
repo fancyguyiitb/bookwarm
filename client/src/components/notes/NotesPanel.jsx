@@ -40,7 +40,7 @@ export default function NotesPanel({ bookId, video, onSeek }) {
           </div>
         )}
         {status === 'error' && (
-          <div role="alert" className="mb-4">
+          <div className="mb-4">
             <p className="font-medium">Saved notes didn’t load.</p>
             <p className="mt-1 text-sm text-faded">You can still add new ones.</p>
             <Button variant="quiet" className="mt-2 -ml-4" onClick={retry}>

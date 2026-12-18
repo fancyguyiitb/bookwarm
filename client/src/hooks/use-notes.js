@@ -1,5 +1,7 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useToast } from '../context/toast-context.js';
 import * as notesApi from '../services/notes.js';
+import { describeError } from '../utils/error-message.js';
 import { useResource } from './use-resource.js';
 
 const byTimestamp = (a, b) =>
@@ -11,7 +13,12 @@ const byTimestamp = (a, b) =>
  */
 export function useNotes(bookId) {
   const load = useCallback((signal) => notesApi.fetchNotes(bookId, { signal }), [bookId]);
-  const { status, data, retry } = useResource(load);
+  const { status, data, error, retry } = useResource(load);
+  const showToast = useToast();
+
+  useEffect(() => {
+    if (error) showToast(`Saved notes didn’t load. ${describeError(error)}`, 'error');
+  }, [error, showToast]);
 
   // Confirmed changes are kept apart from the loaded list and laid over it, so a note
   // saved while the list is still loading is not lost. A null marks a deleted note.

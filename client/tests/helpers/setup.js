@@ -12,6 +12,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearBooksCache();
+  localStorage.clear();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();

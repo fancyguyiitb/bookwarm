@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { bookPath, deferred, fail, makeNote, mockApi, renderApp } from './helpers/app.jsx';
 import { getVideo, loadMetadata, playTo } from './helpers/media.js';
 
@@ -305,6 +305,93 @@ describe('deleting', () => {
     expect(await screen.findByText(/^Note not deleted\./)).toBeInTheDocument();
     expect(screen.getByText('An early thought')).toBeInTheDocument();
     expect(button('Delete note')).toBeEnabled();
+  });
+});
+
+describe('unsent text', () => {
+  /** Like reloading the page: everything on it is gone, and only the browser's storage is left. */
+  async function reopenBook(options) {
+    cleanup();
+    return openBook(options);
+  }
+
+  const editor = () => screen.getByRole('textbox', { name: 'Note' });
+
+  it('brings back a new note after a reload, and forgets it once saved', async () => {
+    await openBook();
+    await userEvent.type(input(), 'Half a thought');
+
+    await reopenBook();
+    expect(input()).toHaveValue('Half a thought');
+
+    await click('Save note');
+    expect(await screen.findByText('Half a thought', { selector: 'p' })).toBeInTheDocument();
+    await reopenBook();
+    expect(input()).toHaveValue('');
+  });
+
+  it('keeps a new note that failed to save, even after a reload', async () => {
+    const api = await openBook();
+    api.intercept('POST', '/notes', () => fail(503));
+    await userEvent.type(input(), 'Do not lose me');
+    await click('Save note');
+    expect(await screen.findByText(/^Note not saved\./)).toBeInTheDocument();
+
+    await reopenBook();
+    expect(input()).toHaveValue('Do not lose me');
+  });
+
+  it('keeps unsent text for each book separately', async () => {
+    await openBook();
+    await userEvent.type(input(), 'About this book');
+    expect(localStorage.getItem('bookwarm:draft:new-note:665000000000000000000001')).toBe(
+      'About this book',
+    );
+    expect(localStorage).toHaveLength(1);
+  });
+
+  it('brings back unsaved changes to a note, and forgets them once saved', async () => {
+    await openBook();
+    await click('Edit note at 00:12');
+    await userEvent.type(editor(), ', reworded');
+
+    await reopenBook();
+    expect(screen.getByText('An early thought', { selector: 'p' })).toBeInTheDocument();
+    await click('Edit note at 00:12');
+    expect(editor()).toHaveValue('An early thought, reworded');
+    expect(screen.getByText('Your unsaved changes are back.')).toBeInTheDocument();
+
+    await click('Save changes');
+    expect(await screen.findByText('An early thought, reworded', { selector: 'p' })).toBeVisible();
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it('forgets changes that were cancelled, but not when only a delete was cancelled', async () => {
+    await openBook();
+    await click('Edit note at 00:12');
+    await userEvent.type(editor(), ', reworded');
+    await reopenBook();
+    await click('Delete note at 00:12');
+    await click('Keep it');
+    expect(localStorage).toHaveLength(1);
+
+    await click('Edit note at 00:12');
+    await click('Cancel');
+    expect(localStorage).toHaveLength(0);
+    await click('Edit note at 00:12');
+    expect(editor()).toHaveValue('An early thought');
+  });
+
+  it('still works when the browser refuses to store anything', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    await openBook();
+    await userEvent.type(input(), 'Still typing');
+    expect(input()).toHaveValue('Still typing');
+
+    await click('Save note');
+    expect(await screen.findByText('Still typing', { selector: 'p' })).toBeInTheDocument();
   });
 });
 

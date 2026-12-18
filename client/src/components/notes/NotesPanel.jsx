@@ -28,7 +28,7 @@ export default function NotesPanel({ bookId, video, onSeek }) {
       >
         Notes
       </h2>
-      <NoteForm video={video} onCreate={create} />
+      <NoteForm bookId={bookId} video={video} onCreate={create} />
 
       <div className="mt-6 border-t border-rule pt-6">
         {status === 'loading' && (

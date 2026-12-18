@@ -456,6 +456,20 @@ Trade-offs:
 - Saving while the page closes is best effort. At worst, about 5 seconds are lost.
 - A failed save does not interrupt the video. It is tried again every 5 seconds while the page is open.
 
+### Keeping unsent notes
+
+Text typed into a note is kept in the browser's `localStorage` as it is typed, so a failed save, a reload or a closed tab doesn't lose it. It is forgotten once the note is saved, or when an edit is cancelled. It never leaves the browser.
+
+- A new note has one draft per book (`bookwarm:draft:new-note:<bookId>`). Opening the book puts the text back in the box.
+- An edit has one draft per note (`bookwarm:draft:edit:<noteId>`). Clicking Edit brings the changes back, with a toast to say so. Text that matches the saved note isn't kept.
+- If storage is unavailable, for example blocked or full, drafts aren't kept and everything else works as before.
+
+Trade-offs:
+
+- Drafts stay in this browser only. They don't follow the reader to another device, and anyone using the same browser profile can see them.
+- Two tabs on the same book share one draft. The tab typed in last wins.
+- An edit draft for a note deleted from elsewhere stays in storage. It is small and harmless.
+
 ## Known limitations
 
 - A video that was watched to the last half second starts from the beginning next time.

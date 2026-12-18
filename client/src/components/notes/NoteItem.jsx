@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useToast } from '../../context/toast-context.js';
+import { clearDraft, editDraftKey, readDraft, writeDraft } from '../../utils/drafts.js';
 import { describeError } from '../../utils/error-message.js';
 import { formatTime } from '../../utils/format-time.js';
 import Button from '../ui/Button.jsx';
@@ -22,16 +23,32 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
   const deleteButton = useRef(null);
   const showToast = useToast();
   const time = formatTime(note.timestamp);
+  const draftKey = editDraftKey(note._id);
 
   function open(nextMode) {
-    setDraft(note.content);
+    const kept = nextMode === 'edit' ? readDraft(draftKey) : null;
+    setDraft(kept ?? note.content);
     setMode(nextMode);
+    if (kept !== null) showToast('Your unsaved changes are back.');
+  }
+
+  function changeDraft(text) {
+    setDraft(text);
+    // Text that matches the saved note isn't worth keeping.
+    if (text.trim() === note.content) clearDraft(draftKey);
+    else writeDraft(draftKey, text);
   }
 
   /** Returns to the note, with the keyboard focus on the button that was used. */
   function close(button) {
     flushSync(() => setMode('view'));
     button.current?.focus();
+  }
+
+  /** Leaves edit mode after saving or cancelling, when the draft has served its purpose. */
+  function finishEditing() {
+    clearDraft(draftKey);
+    close(editButton);
   }
 
   async function handleSave(event) {
@@ -43,14 +60,14 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
       return;
     }
     if (draft.trim() === note.content) {
-      close(editButton);
+      finishEditing();
       return;
     }
     setBusy(true);
     try {
       await onUpdate(note._id, draft.trim());
       showToast('Note updated');
-      close(editButton);
+      finishEditing();
     } catch (failure) {
       showToast(`Changes not saved. ${describeError(failure)}`, 'error');
     } finally {
@@ -63,6 +80,7 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
     try {
       // Removes this component from the page, so there is nothing to reset afterwards.
       await onDelete(note._id);
+      clearDraft(draftKey);
       showToast('Note deleted');
     } catch (failure) {
       showToast(`Note not deleted. ${describeError(failure)}`, 'error');
@@ -91,13 +109,13 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
             autoFocus
             value={draft}
             readOnly={busy}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => changeDraft(event.target.value)}
           />
           <div className="mt-2 flex gap-2">
             <Button type="submit" disabled={busy || isTooLong(draft)}>
               {busy ? 'Saving…' : 'Save changes'}
             </Button>
-            <Button variant="quiet" disabled={busy} onClick={() => close(editButton)}>
+            <Button variant="quiet" disabled={busy} onClick={finishEditing}>
               Cancel
             </Button>
           </div>

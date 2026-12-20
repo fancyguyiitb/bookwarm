@@ -4,8 +4,17 @@ import * as notesApi from '../services/notes.js';
 import { describeError } from '../utils/error-message.js';
 import { useResource } from './use-resource.js';
 
-const byTimestamp = (a, b) =>
-  a.timestamp - b.timestamp || a.createdAt.localeCompare(b.createdAt) || (a._id < b._id ? -1 : 1);
+/** The server's order: notes pinned to the video by position, then notes without a time. */
+function byTimestamp(a, b) {
+  const aUnpinned = typeof a.timestamp !== 'number';
+  const bUnpinned = typeof b.timestamp !== 'number';
+  if (aUnpinned !== bUnpinned) return aUnpinned ? 1 : -1;
+  return (
+    (a.timestamp ?? 0) - (b.timestamp ?? 0) ||
+    a.createdAt.localeCompare(b.createdAt) ||
+    (a._id < b._id ? -1 : 1)
+  );
+}
 
 /**
  * The notes of one book. The actions reject if the server refuses, and change the list

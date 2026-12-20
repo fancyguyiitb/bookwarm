@@ -27,6 +27,10 @@ export default function NoteForm({ bookId, video, onCreate }) {
     setContent(readDraft(draftKey) ?? '');
   }
   const [saving, setSaving] = useState(false);
+  // Most notes belong to a moment in the video, but a note can be about the book in general.
+  const [pinned, setPinned] = useState(true);
+  // A book without a video has nothing to pin to.
+  const canPin = Boolean(video);
   const showToast = useToast();
 
   async function handleSubmit(event) {
@@ -38,14 +42,14 @@ export default function NoteForm({ bookId, video, onCreate }) {
       return;
     }
 
-    const timestamp = Math.round((video?.currentTime || 0) * 1000) / 1000;
+    const timestamp = canPin && pinned ? Math.round((video.currentTime || 0) * 1000) / 1000 : null;
     setSaving(true);
     try {
       await onCreate({ content: content.trim(), timestamp });
       // Only now: the text must survive a failed save.
       setContent('');
       clearDraft(draftKey);
-      showToast(`Note saved at ${formatTime(timestamp)}`);
+      showToast(timestamp === null ? 'Note saved' : `Note saved at ${formatTime(timestamp)}`);
     } catch (failure) {
       showToast(`Note not saved. ${describeError(failure)}`, 'error');
     } finally {
@@ -68,9 +72,26 @@ export default function NoteForm({ bookId, video, onCreate }) {
         }}
       />
       <div className="mt-2 flex items-center justify-between gap-3">
-        <p className="text-sm text-faded">
-          Pins to <PinTime video={video} />
-        </p>
+        {canPin ? (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-faded">
+            <input
+              type="checkbox"
+              checked={pinned}
+              onChange={(event) => setPinned(event.target.checked)}
+              className="size-4 accent-cobalt"
+            />
+            {/* The time is shown only when the note will be pinned to it. */}
+            {pinned ? (
+              <span>
+                Pin to <PinTime video={video} />
+              </span>
+            ) : (
+              'Pin to the video'
+            )}
+          </label>
+        ) : (
+          <span />
+        )}
         <Button type="submit" disabled={saving || isTooLong(content)}>
           {saving ? 'Saving…' : 'Save note'}
         </Button>

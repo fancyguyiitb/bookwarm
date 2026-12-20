@@ -169,6 +169,40 @@
           }
         },
         {
+          "name": "Create note without a time",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Has no time', () => pm.expect(pm.response.json().data.timestamp).to.equal(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{bookId}}/notes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"A thought about the book as a whole.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "List notes",
           "event": [
             {

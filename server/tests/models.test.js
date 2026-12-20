@@ -97,7 +97,17 @@ describe('Note', () => {
     await expectInvalid(tooLong, 'content');
   });
 
-  it.each([undefined, -1, NaN, Infinity, 'soon'])('rejects timestamp %s', async (timestamp) => {
+  it.each([undefined, null])(
+    'stores a note without a time when the timestamp is %s',
+    async (timestamp) => {
+      const note = await Note.create({ bookId, content: 'About the whole book', timestamp });
+
+      expect(note.timestamp).toBeNull();
+      expect((await Note.collection.findOne({ _id: note._id })).timestamp).toBeNull();
+    },
+  );
+
+  it.each([-1, NaN, Infinity, 'soon'])('rejects timestamp %s', async (timestamp) => {
     await expectInvalid(Note.create({ bookId, content: 'Text', timestamp }), 'timestamp');
   });
 

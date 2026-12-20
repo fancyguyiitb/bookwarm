@@ -9,7 +9,7 @@ There is one demo reader and no sign-in.
 - **Library** of five seeded books, filtered by category (Fiction, Nonfiction).
 - **Video player** with custom controls, keyboard support and full screen.
 - **Saved playback position**: reopening a book resumes the video.
-- **Timestamped notes**: add, edit and delete notes pinned to a moment in the video. Click a note's time to jump there. Unsent text is kept as a draft in the browser.
+- **Notes**: add, edit and delete notes. A note can be pinned to a moment in the video, and clicking its time jumps there, or be about the book in general, with no time. Unsent text is kept as a draft in the browser.
 - **AI summaries** of a book's notes, streamed as they are written. Limited to 10 a day for the whole app.
 
 ## Tech stack
@@ -87,23 +87,23 @@ Seeding only inserts what is missing, by fixed IDs. It never changes or deletes 
 
 All responses are JSON: `{ "data": ... }` on success, `{ "error": { "code", "message", "details?" } }` on failure. A Postman collection is in `postman/`.
 
-| Endpoint                        | Purpose                                                |
-| ------------------------------- | ------------------------------------------------------ |
-| `GET /api/health`               | Liveness: 200 while the process serves requests        |
-| `GET /api/health/ready`         | Readiness: 200 only if MongoDB answers                 |
-| `GET /api/books?category=`      | List books, optionally `Fiction` or `Nonfiction`       |
-| `GET /api/books/:id`            | One book                                               |
-| `GET /api/books/:id/notes`      | A book's notes, in video order                         |
-| `POST /api/books/:id/notes`     | Add a note: `{ content, timestamp }`                   |
-| `PUT /api/notes/:noteId`        | Change a note's text: `{ content }`                    |
-| `DELETE /api/notes/:noteId`     | Delete a note                                          |
-| `GET /api/books/:id/progress`   | Saved playback position                                |
-| `PUT /api/books/:id/progress`   | Save the position: `{ position, duration?, version? }` |
-| `GET /api/ai/usage`             | Today's summary count and limit                        |
-| `POST /api/books/:id/summarize` | Stream a summary as server-sent events                 |
-| `POST /api/ai/usage/reset`      | Testing aid, exists only when `AI_USAGE_RESET` is on   |
+| Endpoint                        | Purpose                                                   |
+| ------------------------------- | --------------------------------------------------------- |
+| `GET /api/health`               | Liveness: 200 while the process serves requests           |
+| `GET /api/health/ready`         | Readiness: 200 only if MongoDB answers                    |
+| `GET /api/books?category=`      | List books, optionally `Fiction` or `Nonfiction`          |
+| `GET /api/books/:id`            | One book                                                  |
+| `GET /api/books/:id/notes`      | A book's notes: pinned ones in video order, then the rest |
+| `POST /api/books/:id/notes`     | Add a note: `{ content, timestamp? }`                     |
+| `PUT /api/notes/:noteId`        | Change a note's text: `{ content }`                       |
+| `DELETE /api/notes/:noteId`     | Delete a note                                             |
+| `GET /api/books/:id/progress`   | Saved playback position                                   |
+| `PUT /api/books/:id/progress`   | Save the position: `{ position, duration?, version? }`    |
+| `GET /api/ai/usage`             | Today's summary count and limit                           |
+| `POST /api/books/:id/summarize` | Stream a summary as server-sent events                    |
+| `POST /api/ai/usage/reset`      | Testing aid, exists only when `AI_USAGE_RESET` is on      |
 
-Note content is 1 to 2,000 characters after trimming; timestamps and positions are seconds, 0 or more. Unknown body fields are rejected with 400.
+Note content is 1 to 2,000 characters after trimming; timestamps and positions are seconds, 0 or more. A note's `timestamp` is `null`, or left out, for a note that isn't pinned to the video; notes are always returned with `timestamp`, a number or `null`. Unknown body fields are rejected with 400.
 
 A summary streams `start`, then `chunk` events with text, and ends with exactly one `done` or `error`. Anything that fails before streaming starts is a normal JSON error.
 
@@ -159,6 +159,10 @@ The `ai-logs/` folder records how AI tools were used to build this project:
 - `calude_history.md`: the Claude Code conversation. It could not be exported in full: the turns that Claude Code compacted (summarised to save context) during long sessions are left out. A large part of the conversation was still exported successfully.
 - `chat_gpt_ai_logs.md`: a link to the ChatGPT conversation.
 - `catches.md`: problems found while reviewing AI-written code, and what was changed.
+
+### A mistake I caught in the AI's design
+
+The AI made a timestamp required on every note, so each note had to be pinned to a moment in the book's video. But the video is only a short introduction, and a book can run to a thousand pages: most notes have no moment in the video to point to. Timestamps are now optional. A note without one is listed after the pinned notes, shows no time, and clicking it does nothing. The sample data includes such notes for every book. The full write-up is catch 2 in `ai-logs/catches.md`.
 
 ## Troubleshooting
 

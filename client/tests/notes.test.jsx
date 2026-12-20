@@ -68,7 +68,7 @@ describe('creating', () => {
   it('pins the note to the current position and clears the text once saved', async () => {
     const api = await openBook();
     playTo(30.25);
-    expect(screen.getByText('Pins to')).toHaveTextContent('Pins to 00:30');
+    expect(screen.getByRole('checkbox', { name: 'Pin to 00:30' })).toBeChecked();
     const response = deferred();
     const release = api.intercept('POST', '/notes', () => response.promise);
 
@@ -392,6 +392,66 @@ describe('unsent text', () => {
 
     await click('Save note');
     expect(await screen.findByText('Still typing', { selector: 'p' })).toBeInTheDocument();
+  });
+});
+
+describe('notes without a time', () => {
+  const general = makeNote('g', null, 'About the whole book');
+
+  it('are listed after the pinned notes, with no time to click', async () => {
+    await openBook({ notes: [general, ...saved] });
+
+    expect(items().map((item) => within(item).getByText(/thought|whole/).textContent)).toEqual([
+      'An early thought',
+      'A later thought',
+      'About the whole book',
+    ]);
+    const item = items()[2];
+    expect(within(item).queryByRole('button', { name: /^Go to/ })).not.toBeInTheDocument();
+    expect(item).not.toHaveTextContent(/\d\d:\d\d/);
+    expect(within(item).getByRole('button', { name: 'Edit note without a time' })).toBeVisible();
+  });
+
+  it('leaves the video where it is when the note is clicked', async () => {
+    await openBook({ notes: [general] });
+    playTo(7);
+
+    await userEvent.click(screen.getByText('About the whole book'));
+
+    expect(getVideo().currentTime).toBe(7);
+  });
+
+  it('can be added by unticking the pin', async () => {
+    const api = await openBook();
+    playTo(30);
+    await userEvent.type(input(), 'Not about any one moment');
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pin to 00:30' }));
+    expect(screen.getByRole('checkbox', { name: 'Pin to the video' })).not.toBeChecked();
+    await click('Save note');
+
+    expect(await screen.findByText('Note saved')).toBeInTheDocument();
+    expect(api.requests.at(-1).body).toEqual({
+      content: 'Not about any one moment',
+      timestamp: null,
+    });
+    expect(items().at(-1)).toHaveTextContent('Not about any one moment');
+    expect(within(items().at(-1)).queryByRole('button', { name: /^Go to/ })).toBeNull();
+  });
+
+  it('can be edited and deleted like any other note', async () => {
+    await openBook({ notes: [general] });
+
+    await click('Edit note without a time');
+    const editor = screen.getByRole('textbox', { name: 'Note' });
+    await userEvent.clear(editor);
+    await userEvent.type(editor, 'Still about the whole book');
+    await click('Save changes');
+    expect(await screen.findByText('Still about the whole book')).toBeInTheDocument();
+
+    await click('Delete note without a time');
+    await click('Delete note');
+    await waitFor(() => expect(items()).toHaveLength(0));
   });
 });
 

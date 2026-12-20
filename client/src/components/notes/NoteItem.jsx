@@ -22,7 +22,10 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
   const editButton = useRef(null);
   const deleteButton = useRef(null);
   const showToast = useToast();
-  const time = formatTime(note.timestamp);
+  // Notes about the book in general have no time, and nothing to jump to.
+  const pinned = typeof note.timestamp === 'number';
+  const time = pinned ? formatTime(note.timestamp) : null;
+  const which = pinned ? `note at ${time}` : 'note without a time';
   const draftKey = editDraftKey(note._id);
 
   function open(nextMode) {
@@ -92,17 +95,22 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
     <li className="relative pb-6 pl-5 last:pb-0">
       {/* The thread that ties the notes together, in video order. */}
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.5 bg-rule" />
-      <button
-        type="button"
-        onClick={() => onSeek(note.timestamp)}
-        aria-label={`Go to ${time} in the video`}
-        className="note-tab -ml-5 inline-flex min-h-9 items-center bg-highlighter pr-6 pl-5 text-sm font-semibold tabular-nums hover:brightness-95 pointer-coarse:min-h-11"
-      >
-        {time}
-      </button>
+      {pinned ? (
+        <button
+          type="button"
+          onClick={() => onSeek(note.timestamp)}
+          aria-label={`Go to ${time} in the video`}
+          className="note-tab -ml-5 inline-flex min-h-9 items-center bg-highlighter pr-6 pl-5 text-sm font-semibold tabular-nums hover:brightness-95 pointer-coarse:min-h-11"
+        >
+          {time}
+        </button>
+      ) : (
+        // An empty tab keeps the list's rhythm. It isn't a button: there is nowhere to go.
+        <span aria-hidden="true" className="note-tab -ml-5 inline-flex h-9 w-12 bg-rule" />
+      )}
 
       {mode === 'edit' ? (
-        <form onSubmit={handleSave} aria-label={`Edit note at ${time}`} className="mt-2">
+        <form onSubmit={handleSave} aria-label={`Edit ${which}`} className="mt-2">
           <NoteEditor
             id={`note-${note._id}`}
             label="Note"
@@ -133,7 +141,7 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
                   ref={editButton}
                   variant="quiet"
                   className="px-3"
-                  aria-label={`Edit note at ${time}`}
+                  aria-label={`Edit ${which}`}
                   onClick={() => open('edit')}
                 >
                   Edit
@@ -142,7 +150,7 @@ export default function NoteItem({ note, onSeek, onUpdate, onDelete }) {
                   ref={deleteButton}
                   variant="quiet"
                   className="px-3"
-                  aria-label={`Delete note at ${time}`}
+                  aria-label={`Delete ${which}`}
                   onClick={() => open('delete')}
                 >
                   Delete

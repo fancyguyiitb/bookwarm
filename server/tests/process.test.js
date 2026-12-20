@@ -81,8 +81,8 @@ it.each(['src/server.js', 'src/scripts/seed.js'])(
 it('seeds through the script without duplicates', async () => {
   const MONGODB_URI = createTestDatabaseUri();
   for (const expected of [
-    '"books":{"inserted":5,"existing":0},"notes":{"inserted":15,"existing":0}',
-    '"books":{"inserted":0,"existing":5},"notes":{"inserted":0,"existing":15}',
+    '"books":{"inserted":5,"existing":0},"notes":{"inserted":25,"existing":0}',
+    '"books":{"inserted":0,"existing":5},"notes":{"inserted":0,"existing":25}',
   ]) {
     const seed = run('src/scripts/seed.js', { MONGODB_URI });
     expect(await seed.exitCode).toBe(0);

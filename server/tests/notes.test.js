@@ -94,18 +94,24 @@ describe('with a database', () => {
       });
     });
 
-    it('sorts by timestamp, then by creation date', async () => {
+    it('sorts by timestamp, then by creation date, with notes without a time last', async () => {
       const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds));
-      await createNote({ content: 'third', timestamp: 30, createdAt: at(0) });
+      await createNote({ content: 'fifth', timestamp: null, createdAt: at(3) });
+      await createNote({ content: 'third', timestamp: 30, createdAt: at(4) });
+      await createNote({ content: 'fourth', timestamp: null, createdAt: at(0) });
       await createNote({ content: 'second', timestamp: 4, createdAt: at(2) });
-      await createNote({ content: 'first', timestamp: 4, createdAt: at(1) });
+      await createNote({ content: 'first', timestamp: 0, createdAt: at(5) });
+      await createNote({ content: 'between', timestamp: 4, createdAt: at(2.5) });
 
       const response = await request(app).get(notesUrl);
 
       expect(response.body.data.map(({ content }) => content)).toEqual([
         'first',
         'second',
+        'between',
         'third',
+        'fourth',
+        'fifth',
       ]);
     });
 
@@ -145,6 +151,7 @@ describe('with a database', () => {
       ['exactly 2,000 characters', { content: 'a'.repeat(2000) }],
       ['2,000 characters once trimmed', { content: ` ${'a'.repeat(2000)} ` }],
       ['timestamp 0', { timestamp: 0 }],
+      ['a null timestamp, for a note without a time', { timestamp: null }],
       ['text that looks like code', { content: '<b>$ne</b> — 日本語 🎉' }],
     ])('accepts %s', async (_label, data) => {
       const response = await request(app)
@@ -165,15 +172,23 @@ describe('with a database', () => {
       expect(await storedNotes()).toEqual([]);
     });
 
+    it('creates a note without a time when the timestamp is left out', async () => {
+      const response = await request(app).post(notesUrl).send({ content: 'About the whole book' });
+
+      expect(response.status).toBe(201);
+      expect(response.body.data).toMatchObject({
+        content: 'About the whole book',
+        timestamp: null,
+      });
+      expect((await storedNotes())[0].timestamp).toBeNull();
+    });
+
     it.each([
-      ['missing', undefined],
       ['negative', -0.1],
       ['a numeric string', '125.5'],
       ['a boolean', true],
       ['an array', [1]],
-      // JSON has no NaN or Infinity: JSON.stringify() sends both as null.
-      ['NaN', NaN],
-      ['Infinity', Infinity],
+      ['an object', {}],
     ])('rejects a timestamp that is %s', async (_label, timestamp) => {
       const response = await request(app)
         .post(notesUrl)

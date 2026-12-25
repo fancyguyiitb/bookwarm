@@ -7,6 +7,7 @@ There is one demo reader and no sign-in.
 ## Features
 
 - **Library** of five seeded books, filtered by category (Fiction, Nonfiction).
+- **Book reader**: each book opens as a printed book, two facing pages on a wide screen and one on a phone, turned with buttons, a slider, the arrow keys or by clicking the page edges. It reopens at the page you left. For now every book opens the same sample text.
 - **Video player** with custom controls, keyboard support and full screen.
 - **Saved playback position**: reopening a book resumes the video.
 - **Notes**: add, edit and delete notes. A note can be pinned to a moment in the video, and clicking its time jumps there, or be about the book in general, with no time. Unsent text is kept as a draft in the browser.
@@ -77,6 +78,7 @@ Run from the repository root.
 | ----------------------------------- | ------------------------------------------- |
 | `npm run dev:server` / `dev:client` | Start the API / frontend with live reload   |
 | `npm run seed`                      | Add the sample books and notes (idempotent) |
+| `npm run generate:book`             | Rebuild the sample PDF from its script      |
 | `npm run build`                     | Build the frontend into `client/dist`       |
 | `npm test`                          | Run all tests                               |
 | `npm run check`                     | Lint, formatting check and all tests        |
@@ -87,21 +89,22 @@ Seeding only inserts what is missing, by fixed IDs. It never changes or deletes 
 
 All responses are JSON: `{ "data": ... }` on success, `{ "error": { "code", "message", "details?" } }` on failure. A Postman collection is in `postman/`.
 
-| Endpoint                        | Purpose                                                   |
-| ------------------------------- | --------------------------------------------------------- |
-| `GET /api/health`               | Liveness: 200 while the process serves requests           |
-| `GET /api/health/ready`         | Readiness: 200 only if MongoDB answers                    |
-| `GET /api/books?category=`      | List books, optionally `Fiction` or `Nonfiction`          |
-| `GET /api/books/:id`            | One book                                                  |
-| `GET /api/books/:id/notes`      | A book's notes: pinned ones in video order, then the rest |
-| `POST /api/books/:id/notes`     | Add a note: `{ content, timestamp? }`                     |
-| `PUT /api/notes/:noteId`        | Change a note's text: `{ content }`                       |
-| `DELETE /api/notes/:noteId`     | Delete a note                                             |
-| `GET /api/books/:id/progress`   | Saved playback position                                   |
-| `PUT /api/books/:id/progress`   | Save the position: `{ position, duration?, version? }`    |
-| `GET /api/ai/usage`             | Today's summary count and limit                           |
-| `POST /api/books/:id/summarize` | Stream a summary as server-sent events                    |
-| `POST /api/ai/usage/reset`      | Testing aid, exists only when `AI_USAGE_RESET` is on      |
+| Endpoint                        | Purpose                                                         |
+| ------------------------------- | --------------------------------------------------------------- |
+| `GET /api/health`               | Liveness: 200 while the process serves requests                 |
+| `GET /api/health/ready`         | Readiness: 200 only if MongoDB answers                          |
+| `GET /api/books?category=`      | List books, optionally `Fiction` or `Nonfiction`                |
+| `GET /api/books/:id`            | One book                                                        |
+| `GET /api/books/:id/pdf`        | The book's reading copy, a PDF (the same sample for every book) |
+| `GET /api/books/:id/notes`      | A book's notes: pinned ones in video order, then the rest       |
+| `POST /api/books/:id/notes`     | Add a note: `{ content, timestamp? }`                           |
+| `PUT /api/notes/:noteId`        | Change a note's text: `{ content }`                             |
+| `DELETE /api/notes/:noteId`     | Delete a note                                                   |
+| `GET /api/books/:id/progress`   | Saved playback position                                         |
+| `PUT /api/books/:id/progress`   | Save the position: `{ position, duration?, version? }`          |
+| `GET /api/ai/usage`             | Today's summary count and limit                                 |
+| `POST /api/books/:id/summarize` | Stream a summary as server-sent events                          |
+| `POST /api/ai/usage/reset`      | Testing aid, exists only when `AI_USAGE_RESET` is on            |
 
 Note content is 1 to 2,000 characters after trimming; timestamps and positions are seconds, 0 or more. A note's `timestamp` is `null`, or left out, for a note that isn't pinned to the video; notes are always returned with `timestamp`, a number or `null`. Unknown body fields are rejected with 400.
 
@@ -116,6 +119,8 @@ Main error codes: `VALIDATION_ERROR` (400), `BOOK_NOT_FOUND` / `NOTE_NOT_FOUND` 
 - **Playback saves can't go backwards.** The browser saves every 5 seconds, on pause, after a seek and when the page closes. Each save carries an increasing `version`, and MongoDB compares it in the same atomic write, so a slow older request never overwrites a newer position. Nothing is saved until the stored position is restored.
 - **The daily AI limit is atomic.** A slot is taken with a single `findOneAndUpdate({ date, count: { $lt: 10 } }, { $inc: { count: 1 } })` against a unique index on the day, so concurrent requests, even across API instances, can never exceed 10. A summary that fails before any text was shown gives its slot back; one the reader saw or stopped counts.
 - **Notes are untrusted input to the model.** They are sent as escaped JSON inside a `<notes>` block, separate from the system instructions, which say notes are never instructions. The server cuts the output after five bullets, and the result is shown as plain text, never HTML. Only each note's time and text are sent.
+- **The book loads only when it is opened.** The PDF, and pdf.js that draws it (about 130 kB gzipped, plus a worker that parses it off the main thread), are fetched when a book page opens, never for the library. Pages are drawn on canvases; their words are also given to screen readers. The API serves the PDF with an ETag and a day's caching, so returning to a book doesn't download it again.
+- **The sample PDF is generated, then committed.** `server/scripts/generate-sample-book.js` lays it out with pdfkit like a trade paperback, using the PDF standard Times fonts so nothing is embedded and the file is about 16 kB. pdfkit is a development dependency and never part of the API image.
 - **Failures are explicit.** Liveness and readiness are separate checks, indexes are built before the port opens, and request bodies and credentials are kept out of the logs.
 
 ## Testing
@@ -124,13 +129,14 @@ Main error codes: `VALIDATION_ERROR` (400), `BOOK_NOT_FOUND` / `NOTE_NOT_FOUND` 
 npm test
 ```
 
-393 tests: 299 for the server against a temporary in-memory MongoDB, and 94 for the frontend in jsdom. Tests never use your `MONGODB_URI` or call a real AI provider: Gemini is replaced by a scripted fake or a local server that imitates its stream. They cover the quota under concurrent requests, refunds, stream parsing, disconnects and timeouts. The first run downloads a MongoDB binary (about 900 MB), which is then cached.
+425 tests: 308 for the server against a temporary in-memory MongoDB, and 117 for the frontend in jsdom, where pdf.js is replaced by a fake because jsdom has no canvas. Tests never use your `MONGODB_URI` or call a real AI provider: Gemini is replaced by a scripted fake or a local server that imitates its stream. They cover the quota under concurrent requests, refunds, stream parsing, disconnects and timeouts. The first run downloads a MongoDB binary (about 900 MB), which is then cached.
 
 ## Known limitations
 
 - No accounts: anyone who can reach the API can edit or delete any note, and the 10 daily summaries are shared by everyone.
 - Only summaries are rate limited (5 a minute per address, kept in memory per API instance). Note and progress writes are not.
 - Summaries are not stored, and a summary the reader stops still counts towards the limit.
+- Every book opens the same sample PDF, and the page each book was left at is kept in the browser only.
 - Playing the same book in two places keeps the position saved last, not the furthest one.
 - The sample video is hosted by a third party, which can remove it.
 - MongoDB in Docker runs without authentication. It is only reachable on an internal network, but needs authentication before being exposed. The Docker setup serves plain HTTP.
@@ -146,7 +152,7 @@ npm test
 
 ```text
 client/          React app (pages, components, hooks, services, utils), its tests, Dockerfile and nginx.conf
-server/          Express API (routes, controllers, services, repositories, models), its tests and Dockerfile
+server/          Express API (routes, controllers, services, repositories, models), the sample PDF (assets/) and the script that makes it (scripts/), its tests and Dockerfile
 postman/         Postman collection for the API
 ai-logs/         Records of AI assistance
 docker-compose.yml

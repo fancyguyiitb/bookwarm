@@ -128,6 +128,26 @@
             "header": [],
             "url": "{{baseUrl}}/books/{{bookId}}"
           }
+        },
+        {
+          "name": "Get book PDF",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Is a PDF', () => pm.expect(pm.response.headers.get('Content-Type')).to.equal('application/pdf'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/books/{{bookId}}/pdf"
+          }
         }
       ]
     },

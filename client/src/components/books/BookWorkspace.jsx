@@ -3,6 +3,7 @@ import { usePlayback } from '../../hooks/use-playback.js';
 import { formatTime } from '../../utils/format-time.js';
 import { getDuration } from '../../utils/video.js';
 import NotesPanel from '../notes/NotesPanel.jsx';
+import BookReader from '../reader/BookReader.jsx';
 import VideoPlayer from '../video/VideoPlayer.jsx';
 import BookDetails from './BookDetails.jsx';
 
@@ -15,7 +16,10 @@ function describePlayback({ restore, saveFailed }) {
   return '';
 }
 
-/** A loaded book: its video and its notes, which share one playback position. */
+/**
+ * A loaded book: its video and its notes, which share one playback position, and its
+ * text to read.
+ */
 export default function BookWorkspace({ book }) {
   const playback = usePlayback(book._id);
   const showToast = useToast();
@@ -36,7 +40,9 @@ export default function BookWorkspace({ book }) {
   return (
     <>
       <BookDetails book={book} />
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      {/* The book itself first: the video and notes are about it. */}
+      <BookReader bookId={book._id} />
+      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="lg:sticky lg:top-6">
           {book.videoUrl ? (
             <VideoPlayer src={book.videoUrl} title={book.title} playback={playback} />

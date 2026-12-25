@@ -19,6 +19,8 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
+# The sample reading copy that every book opens.
+COPY assets ./assets
 
 USER node
 EXPOSE 4000

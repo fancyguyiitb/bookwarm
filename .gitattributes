@@ -1,2 +1,4 @@
 # Keep LF on every platform so Prettier checks pass on Windows checkouts.
 * text=auto eol=lf
+# PDFs are binary: never convert their line endings.
+*.pdf binary

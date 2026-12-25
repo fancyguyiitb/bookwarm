@@ -29,7 +29,12 @@ export const makeNote = (id, timestamp, content) => ({
 });
 
 const reply = (status, payload) =>
-  Promise.resolve({ ok: status < 400, status, json: async () => payload });
+  Promise.resolve({
+    ok: status < 400,
+    status,
+    json: async () => payload,
+    arrayBuffer: async () => new TextEncoder().encode('%PDF-1.3 fake').buffer,
+  });
 const notFound = (code) => reply(404, { error: { code, message: 'Not found' } });
 
 /**
@@ -68,6 +73,10 @@ export function mockApi({
     if (resource === 'books' && !child) {
       const book = books.find(({ _id }) => _id === id);
       return book ? reply(200, { data: book }) : notFound('BOOK_NOT_FOUND');
+    }
+    if (child === 'pdf') {
+      const book = books.find(({ _id }) => _id === id);
+      return book ? reply(200, null) : notFound('BOOK_NOT_FOUND');
     }
     if (child === 'progress') {
       if (method === 'PUT') stored.progress = { position: body.position, version: body.version };

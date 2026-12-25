@@ -1,8 +1,10 @@
+import { readFile } from 'node:fs/promises';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { Book } from '../src/models/index.js';
+import { SAMPLE_BOOK_PDF } from '../src/services/book.service.js';
 import { useTestDatabase } from './helpers/database.js';
 
 const app = createApp({ clientOrigin: 'http://localhost:5173', nodeEnv: 'production' });
@@ -188,12 +190,77 @@ describe('with a database', () => {
       });
     });
   });
+
+  describe('GET /api/books/:id/pdf', () => {
+    const pdfUrl = (id) => `/api/books/${id}/pdf`;
+    /** Collects the raw bytes: supertest only parses text and JSON bodies by itself. */
+    const getPdf = (id) =>
+      request(app)
+        .get(pdfUrl(id))
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks = [];
+          res.on('data', (chunk) => chunks.push(chunk));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+
+    beforeEach(() => Book.insertMany(books));
+
+    it('sends the sample PDF, the same file for every book', async () => {
+      const onDisk = await readFile(SAMPLE_BOOK_PDF);
+
+      for (const { _id } of books.slice(0, 2)) {
+        const response = await getPdf(_id);
+
+        expect(response.status).toBe(200);
+        expect(response.headers['content-type']).toBe('application/pdf');
+        expect(response.headers['content-disposition']).toBe('inline; filename="sample-book.pdf"');
+        expect(response.headers['cache-control']).toBe('public, max-age=86400');
+        expect(response.body.subarray(0, 5).toString()).toBe('%PDF-');
+        expect(response.body.equals(onDisk)).toBe(true);
+      }
+    });
+
+    it('answers 304 when the browser already has the file', async () => {
+      const first = await getPdf(books[0]._id);
+      expect(first.headers.etag).toBeTruthy();
+
+      const again = await request(app)
+        .get(pdfUrl(books[0]._id))
+        .set('If-None-Match', first.headers.etag);
+
+      expect(again.status).toBe(304);
+    });
+
+    it('can be read cross-origin by the frontend', async () => {
+      const response = await getPdf(books[0]._id).set('Origin', 'http://localhost:5173');
+
+      expect(response.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    });
+
+    it('returns 404 for an unknown book, as JSON', async () => {
+      const response = await request(app).get(pdfUrl(UNKNOWN_ID));
+
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({
+        error: { code: 'BOOK_NOT_FOUND', message: 'Book not found' },
+      });
+    });
+
+    it('rejects a malformed book ID', async () => {
+      const response = await request(app).get(pdfUrl('nope'));
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    });
+  });
 });
 
 describe('without a database connection', () => {
   it.each([
     ['/api/books', 'find'],
     [`/api/books/${UNKNOWN_ID}`, 'findById'],
+    [`/api/books/${UNKNOWN_ID}/pdf`, 'exists'],
   ])('%s returns 503 at once, without trying a query', async (path, method) => {
     const query = vi.spyOn(Book, method);
 

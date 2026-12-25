@@ -120,3 +120,72 @@
     visibility: hidden;
   }
 }
+
+/* ---- The book reader ---- */
+
+/* The open book on the dark stage. */
+.book-shadow {
+  filter: drop-shadow(0 18px 28px rgb(0 0 0 / 0.45));
+}
+
+/* Where a page curves into the spine, it falls into shadow. */
+.spine-left::after,
+.spine-right::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.spine-left::after {
+  background: linear-gradient(
+    to left,
+    rgb(35 32 27 / 0.2),
+    rgb(35 32 27 / 0.04) 6%,
+    transparent 14%
+  );
+}
+.spine-right::after {
+  background: linear-gradient(
+    to right,
+    rgb(35 32 27 / 0.22),
+    rgb(35 32 27 / 0.05) 6%,
+    transparent 14%
+  );
+}
+
+/* The other pages seen from the side: fine alternating lines of paper. */
+.page-edges {
+  background: repeating-linear-gradient(to right, #ddd7c9 0 1px, #f6f3ea 1px 2px);
+}
+
+/* A leaf landing after a turn opens out from the spine. */
+.turn-open-left {
+  transform-origin: right center;
+  animation: turn-open-left 420ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.turn-open-right {
+  transform-origin: left center;
+  animation: turn-open-right 420ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.turn-slide-in {
+  animation: turn-slide-in 300ms ease-out;
+}
+
+@keyframes turn-open-left {
+  from {
+    transform: perspective(2600px) rotateY(60deg);
+    filter: brightness(0.75);
+  }
+}
+@keyframes turn-open-right {
+  from {
+    transform: perspective(2600px) rotateY(-60deg);
+    filter: brightness(0.75);
+  }
+}
+@keyframes turn-slide-in {
+  from {
+    transform: translateX(1.5rem);
+    opacity: 0;
+  }
+}
